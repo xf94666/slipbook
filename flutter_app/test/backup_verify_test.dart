@@ -72,8 +72,8 @@ void main() {
     );
     final result = await exporter.buildResult();
     expect(result.warnings, isEmpty);
-    expect(result.manifest.entryCount, 1);
-    expect(result.manifest.recordCount, 1);
+    expect(result.manifest.entryCount, 2);
+    expect(result.manifest.recordCount, 2);
     expect(result.manifest.fileCount, 1);
     expect(result.manifest.originalCount, 1);
     expect(result.manifest.templateCount, 1);

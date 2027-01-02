@@ -134,10 +134,13 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('editor-save')));
     await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 300)),
-    );
-    await tester.pump();
+    // v8 保存涉及多步数据库写入与重新加载，交替推进真实异步与帧。
+    for (var i = 0; i < 8; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
     await tester.pumpAndSettle();
     final saved = await tester.runAsync(() => entryRepository.getEntry('e1'));
     expect(saved!.linkedFileIds, ['f1', 'gone', 'f2']);

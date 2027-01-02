@@ -151,11 +151,11 @@ void main() {
 
     await repository.trashEntry('drop');
     await database.db.update(
-      'entries',
+      'documents',
       {
         'trashed_at': DateTime.now()
             .subtract(const Duration(days: 31))
-            .toIso8601String(),
+            .millisecondsSinceEpoch,
       },
       where: 'id = ?',
       whereArgs: ['drop'],
