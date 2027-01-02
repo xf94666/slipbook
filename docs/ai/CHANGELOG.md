@@ -13,13 +13,25 @@
 - 关联：...
 ```
 
+## 2027-01-02 | 规范 | 清理旧 Web 规范资产，按当前结构重写开发/验证/交付规范并补强自检
+
+- 改动：
+  - 重写 `AGENTS.md`：补明确授权边界（只读分析/提交需明确要求/不自动 push/merge/发版）、Conventional Commits、模块边界与扩展原则、`check-docs` 收尾检查。
+  - 重写 `.agents/skills/slipbook-dev/SKILL.md`、`feature-delivery/SKILL.md`、`verify-slipbook/SKILL.md` 与 `checklists.md`：对齐当前 Flutter + Node 结构、真实命令与 13 个 Node 测试，默认单代理小步交付，移除旧 5 角色强制流程和不存在的技能引用；删除 `verify-slipbook/features/*` 旧 Web 配方与 `scripts/verify.mjs` 旧驱动脚本。
+  - 更新 `flutter_app/TESTING.md`（SlipBook 品牌、`com.slipbook.app`、`SlipBook备份`、v8 迁移、当前验证清单引用）、`docs/ai/STATE.md`（v8 表结构/资料模型/`session_sync.dart`）、`docs/requirements.md`（基线分支与旧跳过数）、`docs/adr/0000-template.md`（驱动因素/确认方式）、`docs/plans/2027-01-02-schema-v8-refactor.md`（状态元信息）。
+  - 增强 `tools/check-docs.mjs`：全仓 md 扫描、0 md/0 测试失败、Skill frontmatter、requirements 表与状态、plans 状态、断链、重复行、旧 Web/旧品牌/旧测试名残留、未批准 skip。
+  - 同步整理用户级复用规范 `project-docs-spec`（架构边界/提交版本规范/Keep a Changelog 发布说明/ADR/模板与返工案例）和 `dev-change-workflow`（不再自动 push、Conventional Commits、小步提交）。
+- 验证：`node tools/check-docs.mjs` 在仓库根目录与 `flutter_app/` 子目录均通过（22 md、50 test files、0 errors 0 warnings）；本轮未改业务代码，未重跑 Flutter/Node 测试（沿用提交 `09be333` 的通过结果）。
+- 提交/分支：`refactor/structure`（本次规范整理提交，未 push、未合并 main、未发版）。
+- 关联：`tools/check-docs.mjs`、`docs/ai/STATE.md`、`flutter_app/TESTING.md`、`.agents/skills/**`。
+
 ## 2027-01-02 | 重构 | 整体结构梳理：旧题库清理、后端分模块、Session/编辑器/目录职责拆分
 
 - 改动：
   - 后端：新增 `shared/http.mjs`、`shared/router.mjs`、`server/app.js` 与 `server/routes/{health,auth,feedback,sync,admin,desktop}.js`；`server/server.js` 只保留启动/TLS/静态文件/桌面桥接线；删除 `server/lib/store.js`、`exam.js`、`docx.js`、`tools/import.js` 及 `banks/bank_questions/attempts` 建表定义（旧库已有表不主动删）；`auth-center/server.mjs` 复用公共 HTTP 工具。旧备份导入链路 `flutter_app/lib/data/legacy/legacy_importer.dart` 保留。
   - Flutter：`markdown_blocks.dart` 从 `features/editor` 移到 `core/markdown`，消除 `widgets/markdown_view.dart` 对 features 的反向依赖；`SessionController` 拆出 `SessionBackup`、`SessionSync`、`ImportCoordinator`，对外 API 作门面保持不变；`EntryEditorPage` 抽离草稿自动保存与保存构造到 `editor_persistence.dart`，目录列表/抽屉/侧栏抽到 `widgets/markdown_toc.dart` 供详情页共用；移除 `Entry` / `EntryTemplate` / `LibraryFile` 已无调用的 `toDbMap/fromDbMap`；`schema_helpers.parseJsonStringList` 解析异常输出调试日志；删除空的 `features/editor/template_editor_page.dart`。
 - 验证：后端 `node --check` 与 13 个 Node 测试（account-password/admin/auth-center-backend/auth-center/auth-center-ui-guard/auth-oauth/desktop-update/feedback-cli/feedback/health/security/shadow-auth/sync）全部通过；`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 216 个测试全部通过。
-- 提交/分支：`refactor/structure`（worktree `refactor-structure`，尚未提交、未合并 main、未发版）。
+- 提交/分支：`09be333`，`refactor/structure`（worktree `refactor-structure`，本地提交，未 push、未合并 main、未发版）。
 - 关联：`docs/ai/STATE.md`「模块边界（2027-01-02 重构）」；不改数据库表结构、旧备份导入和自动备份保留口径。
 
 ## 2027-01-01 | #21 / #25 | 移除添加资料入口，分享页与插入文档选择器复用主页筛选

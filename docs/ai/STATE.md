@@ -22,7 +22,7 @@
 - **Windows 应用数据目录**：`%APPDATA%\com.slipbook\SlipBook`；启动阶段插件不可用时降级到 `%APPDATA%\com.slipbook\slipbook`。
 - **Android 签名**：发版必须复用本机原始 keystore；证书 DN 保留 `CN=QuizBook`，目的是维持原签名身份，不能因改名重建密钥。keystore 路径、别名、证书指纹只记录在 `.local/dev-local.md`，不要写进仓库文档。
 - **旧版数据迁移**：旧版 8.7.2 先「我的 → 导出全部数据」生成 ZIP，新版登录后导入；旧 id 去重导入，不携带 token。
-- **分支/合并**：当前分支状态以 `git status --short --branch` 为准；合并、发版必须得到用户明确授权。
+- **分支/合并**：当前分支状态以 `git status --short --branch` 为准；提交仅在用户明确要求时做，推送、合并、发版必须得到用户明确授权。
 
 ## 模块边界（2027-01-02 重构）
 
@@ -43,15 +43,15 @@
 
 ## 数据、备份与分享
 
-- 数据库表：`entries / categories / tags / templates / files`；条目字段含 `id/title/body/category/tags/linkedFileIds/createdAt/updatedAt/history/pinned/trashedAt`。`linkedFileIds` 仍在用（旧导入/导出/分享/同步指纹）；不存在独立关联资料中间表。
-- 资料附件：`importDocumentsDetailed` 按扩展名分流——`.md/.markdown` 读成普通条目（body=Markdown，`linkedFileIds=[]`），其他格式复制原件进资料库并建 `file_<id>` 资料条目（body 空、`linkedFileIds=[file.id]`）；`FilesController.open()` 调 `OpenFilex.open` 交给系统外部应用（手机可选 WPS），**不解析 Word/PDF 正文**。
+- 数据库 v8：核心表 `documents`（笔记与 `kind='file'` 资料共用主表）、`doc_bodies`、`categories`、`tags`、`doc_tags`；扩展表 `doc_attachment`（资料原件 1:1）、`doc_revisions`（编辑历史）、`legacy_file_links`（旧 `linkedFileIds` 关联，仅兼容保留）；模板表 `templates`、`template_tags`；系统表 `app_meta`、`schema_migrations`。旧表只作迁移来源、不主动 DROP。
+- 资料附件：`importDocumentsDetailed` 按扩展名分流——`.md/.markdown` 读成普通笔记，其他格式复制原件进资料库并建 `kind='file'` 文档（正文空）；`FilesController.open()` 调 `OpenFilex.open` 交给系统外部应用（手机可选 WPS），**不解析 Word/PDF 正文**；旧 `linkedFileIds` 只从 `legacy_file_links` 兼容读取，不再作为新写入字段扩散。
 - 备份：Android 10+ 用 `MediaStore.Downloads` 写公共 `Download/SlipBook备份/`，每次写入成功后只保留最新 1 份 `auto-*.zip`（`AutoBackupService.keepCount = 1`，Kotlin 侧 `backupKeepCount = 1`；写入/校验失败不删旧备份）；先写应用私有目录 zip 再尝试发布公共目录，失败时 `publicPath=null` 回退私有目录。#22 已按 `backup.location` 区分公共/私有目录说明。
 - 条目分享包 `EntrySharePayload`（`.slipbook-entry` JSON）已保留 `history` 与原始 `updatedAt`（B20），但不带源条目 id、不带附件，`toEntry()` 每次生成新的 `shared_<uuid>`——这是同一篇重复分享会产生重复条目的直接根因；#27 共享文档须改为稳定 `docId` + 接收端映射复用。
 - 旧 WebView 版已在 8.7.0 清理删除；历史过渡方案是旧版导出 ZIP（`data.json` + `docs/`，不含 token）再导入，该链路仅作历史参考，不再维护旧版构建。
 
 ## 局域网与多设备同步
 
-- 现有「附近设备」：同局域网 UDP 45873 发现（`appTag = slipbook-lan-v1`）+ 本机 HTTP 临时端口 `/info` `/connect` `/offer` `/upload`，把收到文件放进 inbox 待导入，是一次性文件投送，不是数据库同步；`LanController` 仅在打开「附近设备」页时 `start()`，离开页面即停止。配对：设备级配对码 + 首次确认后下发 secret 存 SharedPreferences，重连用 HMAC-SHA256 免确认。`session.syncHash` 只是全库排序后 SHA-256 指针展示，不能当增量同步协议。
+- 现有「附近设备」：同局域网 UDP 45873 发现（`appTag = slipbook-lan-v1`）+ 本机 HTTP 临时端口 `/info` `/connect` `/offer` `/upload`，把收到文件放进 inbox 待导入，是一次性文件投送，不是数据库同步；`LanController` 仅在打开「附近设备」页时 `start()`，离开页面即停止。配对：设备级配对码 + 首次确认后下发 secret 存 SharedPreferences，重连用 HMAC-SHA256 免确认。`SessionController.syncHash` 只是全库排序后 SHA-256 指针展示（`computeLibrarySyncHash` 在 `state/session_sync.dart`），不能当增量同步协议。
 - 多设备同步调研结论：Wi-Fi Direct 不推荐做跨平台主方案（Android↔Windows 不可靠、iOS 不支持）；偶尔传输用 LocalSend 或现有「附近设备」（同一 Wi-Fi/手机热点），首次搬迁 20MB 用 USB 最快；App 内跨网络自动同步首选 WebDAV（坚果云，备选 InfiniCLOUD），每篇笔记一个文件 + 附件按哈希分开存放，按 `updated_at` 与上次同步版本判断上传/下载/冲突副本，不建服务器；Syncthing/微力同步只能同步普通文件夹，应用私有目录读不到；免费云数据库不是首选；不要同步整个 SQLite 文件；修改时间以笔记 `updated_at` 为准；冲突至少留副本；坚果云免费版约 30 分钟 600 次请求，需批量列目录、只传变化。
 - #27 局域网共享文档的方案与 5 个待确认口径见 [`docs/plans/27-local-shared-docs.md`](../plans/27-local-shared-docs.md)。
 

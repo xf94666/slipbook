@@ -1,4 +1,4 @@
-# 拾笺 Flutter 测试与验收方法
+# SlipBook Flutter 测试与验收方法
 
 这份文档是 `flutter_app` 的统一测试入口：记录当前功能、对应的自动化检查、焦点/键盘类问题的专门验证方法，以及发布前的固定命令。改代码前先看「按改动选测试」，修完 bug 按「修 bug 流程」先补回归测试再提交。
 
@@ -71,7 +71,7 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 | 卡片布局 | 分类名长短不改变右侧三个点位置 | `entry_card_alignment_test.dart` | 组件级布局回归 |
 | 分类/标签管理 | 新建、改名、删除、联动条目与模板 | `entry_repository_test.dart`、`widget_test.dart`、`template_repository_test.dart` | 管理页与选择弹层 |
 | 模板 | 新建/编辑/删除、JSON 往返、分类标签联动 | `template_repository_test.dart` | 模板入口页面级流程用于后续继续补 widget 用例 |
-| 旧数据库兼容 | 旧 `kind` 列保留、v5 升级 v6 | `entry_db_compat_test.dart`、`template_repository_test.dart` | 使用真实 SQLite 迁移 |
+| 旧数据库兼容 | 旧库升级到 v8；旧字段兼容读取、迁移链幂等 | `db_migration_v8_test.dart`、`entry_db_compat_test.dart`、`legacy_importer_test.dart`、`template_repository_test.dart` | 使用真实 SQLite 迁移 |
 | 本地资料文件 | 文件元数据、缺失回退 | `files_controller_test.dart`、`entry_linked_files_test.dart` | |
 | 条目关联资料（入口已移除） | 旧 `linkedFileIds` 数据原样保留（导出/同步指纹依赖）；详情页/编辑页不再显示关联资料列表与添加资料入口；资料条目空正文提示用其他应用打开 | `entry_linked_files_test.dart` | 2027-01-01 删除 #21 添加入口，只保留正文内「插入文档」 |
 | 编辑页与即时渲染 | 点击进入源码、回车拆块、工具栏插入代码/表格/图片/内部文档链接不拆碎；只有标记的块（`# `、`## `、`- `、`1. `、`> `）在渲染态不显示标记字符、按对应样式留空行高度并可点回编辑；连续空行/空格行逐个保留一行高度不折叠、原文不变，详情预览与编辑页规则一致；纯空白行原样保留；空任务块文字区可点进编辑；编辑页顶栏模式切换/保存为图标按钮（tooltip/Semantics/原文态选中底） | `live_markdown_editor_test.dart`、`markdown_blocks_test.dart`、`markdown_view_test.dart`、`markdown_tools_all_test.dart`、`markdown_editing_test.dart`、`editor_focus_test.dart`、`widget_test.dart` | 含输入连接回归；#25/#26 |
@@ -96,17 +96,17 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 
 这些需要 Android 运行时或外部服务器，宿主测试不能假装覆盖：
 
-- **Android 公共「下载/拾笺备份」写入、卸载后保留、MediaStore 列表**：`MainActivity.kt` 已通过 release 编译；在模拟器/真机上用 `adb install -r dist/...apk` 安装后，执行一次「立即备份」，再用 `adb shell ls /sdcard/Download/拾笺备份/` 与「备份记录」页面核对。不要用单元测试的临时目录结果声称真实公共目录通过。
+- **Android 公共「下载/SlipBook备份」写入、卸载后保留、MediaStore 列表**：`MainActivity.kt` 已通过 release 编译；在模拟器/真机上走 `scripts/install_android.ps1` 安装后，执行一次「立即备份」，再用 `adb shell ls /sdcard/Download/SlipBook备份/` 与「备份记录」页面核对。不要用单元测试的临时目录结果声称真实公共目录通过。
 - **Android 分享接收 / 系统打开文件**：需要真实 `Intent` 或 `adb shell am start` 触发，当前未进入全自动回归。
 - **OEM 输入法键盘行为**：`TestTextInput` 能验证 Flutter 输入连接是否被 `clearClient/hide` 断开（本轮焦点 bug 的根因），但不同厂商键盘动画仍需模拟器/真机确认一次。
 - **真实账号登录**：按 `README.md` 的账号联调章节启动本机临时服务器后运行 `integration_test/login_smoke_test.dart`；临时账号不要写入仓库。
-- **真机/模拟器安装包**：手机用 `dist/8.7.2/QuizBook-8.7.2-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。安装统一走 `pwsh -NoProfile -File scripts/install_android.ps1`（自动定位 adb、检查 `adb_install_need_confirm`、校验 `installerPackageName=null`、启动并查崩溃），不要用文件管理器点 APK。
-- **真机安装弹「允许安装」**：小米/HyperOS 上 `adb install -r` 若停下等确认，是 `adb_install_need_confirm=1`，跟「USB 调试」开关无关；判定和处理见 `docs/command-failure-playbook.md` §3.4。装完用 `adb shell dumpsys package com.quizbook.shijian | grep installerPackageName` 确认是 `null`（adb 装的）而不是文件管理器装的。
+- **真机/模拟器安装包**：手机用 `dist/8.7.2/SlipBook-8.7.2-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。安装统一走 `pwsh -NoProfile -File scripts/install_android.ps1`（自动定位 adb、检查 `adb_install_need_confirm`、校验 `installerPackageName=null`、启动并查崩溃），不要用文件管理器点 APK。
+- **真机安装弹「允许安装」**：小米/HyperOS 上 `adb install -r` 若停下等确认，是 `adb_install_need_confirm=1`，跟「USB 调试」开关无关；判定和处理见 `docs/command-failure-playbook.md` §3.4。装完用 `adb shell dumpsys package com.slipbook.app | grep installerPackageName` 确认是 `null`（adb 装的）而不是文件管理器装的。
 
 ## 6. 修 Bug 的固定流程（避免反复出现）
 
 1. 先在对应测试文件写一个会失败的用例，断言用户能观察到的结果（如文本、焦点、`testTextInput.isVisible`、日志里无 `clearClient/hide`）。
 2. 只改根因；能在模型层回归的补 `test()`，只能在页面发生的补 `testWidgets()`。
 3. 先跑目标文件，再跑 `scripts/verify.ps1` 全量门禁。
-4. 把这类问题按 `.agents/skills/verify-quizbook/checklists.md` §4 的规则写回哨兵和本矩阵；新页面流程补到 `flutter_app/TESTING.md` 与本文件的矩阵。
+4. 把这类问题按 `.agents/skills/verify-slipbook/checklists.md` §4 的规则写回哨兵，并更新本文件的功能→测试矩阵。
 5. 涉及 Android 发布产物时跑 `scripts/verify.ps1 -BuildApk`，把新的 arm64 APK 放到固定 `dist/` 目录后再交付。
