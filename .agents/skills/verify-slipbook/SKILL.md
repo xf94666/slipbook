@@ -5,7 +5,7 @@ description: SlipBook 改动验证与回归清单入口；改代码、测试、�
 
 # SlipBook 验证入口（verify-slipbook）
 
-本目录管“这类改动必须测什么、怎么留证据、老问题怎么防复发”：
+本目录管“这类改动必须测什么、怎么留证据、老问题怎么防复发”；通用测试分层、禁止 skip、评审与返工闭环先读用户级 `dev-change-workflow`：
 
 - 任务类型 → 必测矩阵、回归哨兵、新问题回写、收工汇报模板：见 [checklists.md](./checklists.md)。
 - Flutter 命令、测试分层、功能→测试矩阵与真机边界：见 [`flutter_app/TESTING.md`](../../../flutter_app/TESTING.md)。

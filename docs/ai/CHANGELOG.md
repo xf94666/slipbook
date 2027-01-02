@@ -13,6 +13,13 @@
 - 关联：...
 ```
 
+## 2027-01-02 | 规范 | 拆分文档规范与工程流程职责：workflow 置顶为开工第一份必读
+
+- 改动：将通用架构与模块边界、Git 提交/版本/发布、测试验证、返工闭环从 `project-docs-spec` 移到用户级 `dev-change-workflow`，`project-docs-spec` 只保留文档体系与文档自检；项目 `AGENTS.md` 首段与任务路由表第一行、`slipbook-dev`、`feature-delivery`、`verify-slipbook` 均指向先读 `dev-change-workflow`，项目专属边界与命令仍留在项目 `STATE.md`/Skills；更新 `AGENTS.md` 模板同步该入口。
+- 验证：`node tools/check-docs.mjs` 在仓库根目录与 `flutter_app/` 子目录各跑一次；本轮仅改规范文档与入口提示，未改业务代码。
+- 提交/分支：`refactor/structure`（未提交，等待用户确认）。
+- 关联：用户级 `project-docs-spec`、`dev-change-workflow`。
+
 ## 2027-01-02 | 规范 | 清理旧 Web 规范资产，按当前结构重写开发/验证/交付规范并补强自检
 
 - 改动：

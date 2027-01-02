@@ -7,7 +7,8 @@ description: SlipBook 日常开发、构建、分支、提交与发版规范；�
 
 ## 开工顺序
 
-1. 读 `AGENTS.md`、`docs/ai/STATE.md`、`docs/requirements.md` 相关行和本次牵涉的项目 Skill；先 `git status --short --branch` 看清分支与未提交文件。
+0. **先读用户级 `dev-change-workflow`**（通用架构边界、授权/提交、测试验证、评审闭环）；本 Skill 只写 SlipBook 专属命令、结构与流程差异。
+1. 再读本仓库 `AGENTS.md`、`docs/ai/STATE.md`、`docs/requirements.md` 相关行和本次牵涉的项目 Skill；先 `git status --short --branch` 看清分支与未提交文件。
 2. 写 3–5 行范围锁：改什么 / 明确不改什么 / 验收路径 / 文件边界；用户只要求分析或“先别做”时保持只读。
 3. 一个任务一个分支/worktree：从最新 `origin/main` 切出；不碰主工作区里用户的未提交文件；不擅自重置、覆盖或删除用户文件。
 4. 修改前先看 `docs/ai/STATE.md` 的模块边界；跨模块结构或数据库结构变化先写方案并经用户确认。

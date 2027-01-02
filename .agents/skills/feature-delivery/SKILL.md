@@ -5,7 +5,7 @@ description: SlipBook 新需求、新功能、行为改造的交付流程；默�
 
 # 功能交付流程（feature-delivery）
 
-适用于跨模块或需要方案确认的新需求、新功能与行为改造。单文件/小改动走 `AGENTS.md` 的轻量路径：范围锁 → 定位/测试 → 最小修改 → 验证汇报。通用红线遵循用户级 `dev-change-workflow` 与项目 `AGENTS.md`。
+适用于跨模块或需要方案确认的新需求、新功能与行为改造。**开工前先读用户级 `dev-change-workflow`**（通用架构边界、Git 提交、测试验证、评审规范）与本项目 `AGENTS.md`；本 Skill 只规定 SlipBook 的需求交付步骤。单文件/小改动走 `AGENTS.md` 的轻量路径：范围锁 → 定位/测试 → 最小修改 → 验证汇报。
 
 ## 阶段 1：需求分析（只读，主代理）
 

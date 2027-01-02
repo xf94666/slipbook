@@ -2,10 +2,13 @@
 
 本仓库是 **SlipBook**：客户端在 `flutter_app/`（Flutter，Android + Windows，版本见 `flutter_app/pubspec.yaml`），配套有账号服务 `server/`（`server/app.js` + `server/routes/*`）、账号中心 `auth-center/`、公共 HTTP 工具 `shared/`、回归测试 `tests/` 与脚本 `tools/`。
 
+> **每次开工先读用户级 `dev-change-workflow`**（通用架构边界、Git 提交/版本、测试验证、评审与返工规范）；本文件与项目 Skills 只补 SlipBook 专属路由、命令和红线。
+
 ## 按任务按需阅读（不要全量盲读）
 
 | 任务类型 | 先读 |
 | --- | --- |
+| **开始任何开发 / 重构 / 提交 / 发版前（通用工程规范）** | **用户级 `dev-change-workflow/SKILL.md`（第一份先读）** |
 | 日常开发、构建、分支、发版 | `.agents/skills/slipbook-dev/SKILL.md` |
 | 本机路径、keystore、证书指纹、GitHub 鉴权 | `.local/dev-local.md`（不提交 Git） |
 | 改动验证与回归矩阵 | `.agents/skills/verify-slipbook/checklists.md`、`flutter_app/TESTING.md` |
