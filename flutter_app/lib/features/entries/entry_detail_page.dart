@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,9 +8,10 @@ import '../../data/models/entry.dart';
 import '../../data/models/library_file.dart';
 import '../../widgets/entry_history_sheet.dart';
 import '../../widgets/entry_more_menu.dart';
+import '../../widgets/markdown_toc.dart';
 import '../../widgets/markdown_view.dart';
 import '../editor/entry_editor_page.dart';
-import '../editor/markdown_blocks.dart';
+import '../../core/markdown/markdown_blocks.dart';
 import '../share/share_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
@@ -402,119 +401,22 @@ class _DetailBody extends StatelessWidget {
     );
   }
 
-  Widget _buildTocItems(
-    List<MarkdownHeading> headings, {
-    required bool inDrawer,
-  }) {
-    return ListView.builder(
-      key: ValueKey(inDrawer ? 'toc-list-drawer' : 'toc-list-rail'),
-      primary: false,
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      itemCount: headings.length,
-      itemBuilder: (context, index) {
-        final heading = headings[index];
-        final indent = (heading.level - 1).clamp(0, 5) * 14.0;
-        final label = heading.text.trim().isEmpty ? '（无标题）' : heading.text;
-        return InkWell(
-          key: ValueKey('toc-item:$index'),
-          onTap: () => _jumpToHeading(heading, closeDrawer: inDrawer),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16 + indent, 9, 16, 9),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: heading.level <= 2 ? 13 : 12,
-                fontWeight: heading.level <= 2
-                    ? FontWeight.w600
-                    : FontWeight.w400,
-                color: AppColors.ink2,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Widget _buildTocDrawer(BuildContext context, List<MarkdownHeading> headings) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    return Drawer(
-      key: const ValueKey('toc-drawer'),
-      width: math.min(320, screenWidth * 0.82),
-      backgroundColor: AppColors.card,
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
-              child: Row(
-                children: [
-                  Icon(Icons.toc, size: 18, color: AppColors.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '目录 · ${headings.length}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('toc-close'),
-                    tooltip: '关闭目录',
-                    onPressed: () => scaffoldKey.currentState?.closeEndDrawer(),
-                    icon: const Icon(Icons.close, size: 19),
-                    color: AppColors.muted,
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(child: _buildTocItems(headings, inDrawer: true)),
-          ],
-        ),
-      ),
+    return MarkdownTocDrawer(
+      headings: headings,
+      keyPrefix: 'toc',
+      drawerKey: const ValueKey('toc-drawer'),
+      closeKey: const ValueKey('toc-close'),
+      onClose: () => scaffoldKey.currentState?.closeEndDrawer(),
+      onTap: _jumpToHeading,
     );
   }
 
   Widget _buildTocRail(BuildContext context, List<MarkdownHeading> headings) {
-    return Container(
-      key: const ValueKey('toc-rail'),
-      width: 232,
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        border: Border(left: BorderSide(color: AppColors.line)),
-      ),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-              child: Row(
-                children: [
-                  Icon(Icons.toc, size: 17, color: AppColors.accent),
-                  const SizedBox(width: 7),
-                  Text(
-                    '目录 · ${headings.length}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(child: _buildTocItems(headings, inDrawer: false)),
-          ],
-        ),
-      ),
+    return MarkdownTocRail(
+      headings: headings,
+      keyPrefix: 'toc',
+      onTap: _jumpToHeading,
     );
   }
 

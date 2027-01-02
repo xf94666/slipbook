@@ -2,12 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/data/db/app_database.dart';
-import 'package:shijian/data/models/entry.dart';
-import 'package:shijian/data/models/entry_template.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/data/repositories/file_repository.dart';
-import 'package:shijian/data/repositories/template_repository.dart';
+import 'package:slipbook/data/db/app_database.dart';
+import 'package:slipbook/data/models/entry.dart';
+import 'package:slipbook/data/models/entry_template.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
+import 'package:slipbook/data/repositories/file_repository.dart';
+import 'package:slipbook/data/repositories/template_repository.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

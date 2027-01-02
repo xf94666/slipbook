@@ -4,7 +4,7 @@ import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/entry_template.dart';
 import '../editor/live_markdown_editor.dart';
-import '../editor/markdown_blocks.dart';
+import '../../core/markdown/markdown_blocks.dart';
 import '../editor/markdown_toolbar.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 

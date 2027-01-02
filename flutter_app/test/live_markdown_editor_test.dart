@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slipbook/features/editor/live_markdown_editor.dart';
-import 'package:slipbook/features/editor/markdown_blocks.dart';
+import 'package:slipbook/core/markdown/markdown_blocks.dart';
 import 'package:slipbook/widgets/markdown_view.dart';
 
 void main() {

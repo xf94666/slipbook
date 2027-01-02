@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:slipbook/features/editor/markdown_blocks.dart';
+import 'package:slipbook/core/markdown/markdown_blocks.dart';
 import 'package:slipbook/features/editor/markdown_editing.dart';
 
 String apply(void Function(TextEditingController controller) tool) {

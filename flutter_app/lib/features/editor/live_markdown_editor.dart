@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../widgets/markdown_view.dart';
-import 'markdown_blocks.dart';
+import '../../core/markdown/markdown_blocks.dart';
 
 typedef ActiveEditorChanged = void Function(
   TextEditingController? controller,

@@ -1,7 +1,7 @@
 # SlipBook AI 接手状态
 
 > 面向：AI 助手。新对话没有历史时，先读 `AGENTS.md`，再读本文件、[`docs/requirements.md`](../requirements.md) 和最近几条 [`docs/ai/CHANGELOG.md`](CHANGELOG.md)，涉及具体需求时再读 `docs/plans/` 或 `.agents/skills/` 对应 Skill。
-> 更新时间：2027-01-01
+> 更新时间：2027-01-02
 > 代码基线：`v8.7.2`（`8.7.2+80702`）
 
 ## 项目地图
@@ -23,6 +23,13 @@
 - **Android 签名**：发版必须复用本机原始 keystore；证书 DN 保留 `CN=QuizBook`，目的是维持原签名身份，不能因改名重建密钥。keystore 路径、别名、证书指纹只记录在 `.local/dev-local.md`，不要写进仓库文档。
 - **旧版数据迁移**：旧版 8.7.2 先「我的 → 导出全部数据」生成 ZIP，新版登录后导入；旧 id 去重导入，不携带 token。
 - **分支/合并**：当前分支状态以 `git status --short --branch` 为准；合并、发版必须得到用户明确授权。
+
+## 模块边界（2027-01-02 重构）
+
+- 后端：`server/server.js` 只负责启动、TLS、静态资源与桌面桥；`server/app.js` 组装路由、JSON 解析、鉴权、回环限制与异常转 JSON；各接口在 `server/routes/*.js`；通用响应/请求/鉴权工具在 `shared/http.mjs`，路由匹配在 `shared/router.mjs`；`auth-center/server.mjs` 复用 `shared/http.mjs`。旧 WebView 题库接口与 `server/lib/{store,exam,docx}.js`、`tools/import.js` 已删除，旧库残留表不主动 DROP。
+- Flutter 状态层：`SessionController` 是账号/数据空间门面，只保留登录、账号切换、设备信息与生命周期；自动备份在 `state/session_backup.dart`，同步指针与 `computeLibrarySyncHash` 在 `state/session_sync.dart`，导入在 `state/import_coordinator.dart`（`DocumentImportResult` 仍从 `session_controller.dart` 导出）。
+- Flutter 界面层：Markdown 块解析在 `core/markdown/markdown_blocks.dart`；详情页与编辑页的目录列表/抽屉/侧栏共用 `widgets/markdown_toc.dart`；编辑页的草稿自动保存、保存前不变判断与 `buildEntryForSave` 在 `features/editor/editor_persistence.dart`。详情页与编辑页目录 key（`toc-*` / `editor-toc-*`）不能改。
+- 模型只保留当前 v8 需要的字段与 JSON 转换，不再维护旧 `toDbMap/fromDbMap`；解析旧 JSON 失败时走保护分支并输出调试日志，不阻断启动或数据加载。
 
 ## 编辑器与 Markdown 渲染
 

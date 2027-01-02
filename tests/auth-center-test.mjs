@@ -117,7 +117,7 @@ try {
   check('管理员读 /admin/state', state.status === 200 && state.json && Array.isArray(state.json.users), state.status + ' ' + state.text.slice(0, 160));
   const stateUsers = (state.json && state.json.users) || [];
   check('state 列表带角色/本人标记/本地统计字段', stateUsers.some((u) => u.id === 'u2' && u.role === 'admin' && u.isSelf) &&
-    stateUsers.every((u) => 'banks' in u && 'seq' in u && 'lastSyncAt' in u), JSON.stringify(stateUsers));
+    stateUsers.every((u) => !('banks' in u) && 'seq' in u && 'lastSyncAt' in u), JSON.stringify(stateUsers));
   check('state 统计管理员数量', state.json && state.json.admins === 1, JSON.stringify(state.json && state.json.admins));
   check('state 带回邀请码', state.json && state.json.invite && state.json.invite.code === 'TEST123', JSON.stringify(state.json && state.json.invite));
 

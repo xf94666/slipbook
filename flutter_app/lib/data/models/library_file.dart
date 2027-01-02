@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 class LibraryFile {
   const LibraryFile({
     required this.id,
@@ -69,48 +67,6 @@ class LibraryFile {
           ? this.trashedAt
           : trashedAt as DateTime?,
       sha256: sha256,
-    );
-  }
-
-  Map<String, Object?> toDbMap() => {
-    'id': id,
-    'name': name,
-    'category': category,
-    'ext': ext,
-    'size': size,
-    'stored_name': storedName,
-    'tags': jsonEncode(tags),
-    'note': note,
-    'created_at': createdAt.toIso8601String(),
-    'updated_at': updatedAt.toIso8601String(),
-    'trashed_at': trashedAt?.toIso8601String(),
-    'sha256': sha256,
-  };
-
-  factory LibraryFile.fromDbMap(Map<String, Object?> map) {
-    final tags = <String>[];
-    final rawTags = map['tags'];
-    if (rawTags is String && rawTags.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(rawTags);
-        if (decoded is List) tags.addAll(decoded.map((e) => '$e'));
-      } catch (_) {}
-    }
-    return LibraryFile(
-      id: '${map['id'] ?? ''}',
-      name: '${map['name'] ?? ''}',
-      category: '${map['category'] ?? ''}',
-      ext: '${map['ext'] ?? ''}',
-      size: (map['size'] as num?)?.toInt() ?? 0,
-      storedName: '${map['stored_name'] ?? ''}',
-      tags: tags,
-      note: '${map['note'] ?? ''}',
-      createdAt:
-          DateTime.tryParse('${map['created_at'] ?? ''}') ?? DateTime.now(),
-      updatedAt:
-          DateTime.tryParse('${map['updated_at'] ?? ''}') ?? DateTime.now(),
-      trashedAt: DateTime.tryParse('${map['trashed_at'] ?? ''}'),
-      sha256: '${map['sha256'] ?? ''}',
     );
   }
 

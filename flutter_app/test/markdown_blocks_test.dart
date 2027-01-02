@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:slipbook/features/editor/markdown_blocks.dart';
+import 'package:slipbook/core/markdown/markdown_blocks.dart';
 
 void main() {
   test('连续引用合并、列表项拆分并保留任务状态', () {

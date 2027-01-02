@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 class EntryTemplate {
   const EntryTemplate({
     required this.id,
@@ -38,45 +36,6 @@ class EntryTemplate {
       tags: tags ?? this.tags,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
-    );
-  }
-
-  Map<String, Object?> toDbMap() => {
-    'id': id,
-    'name': name,
-    'title': title,
-    'body': body,
-    'category': category,
-    'tags': jsonEncode(tags),
-    'created_at': createdAt.toIso8601String(),
-    'updated_at': updatedAt.toIso8601String(),
-  };
-
-  factory EntryTemplate.fromDbMap(Map<String, Object?> map) {
-    final rawTags = map['tags'];
-    final tags = <String>[];
-    if (rawTags is String && rawTags.isNotEmpty) {
-      try {
-        final value = jsonDecode(rawTags);
-        if (value is List) {
-          for (final tag in value) {
-            final text = '$tag'.trim();
-            if (text.isNotEmpty) tags.add(text);
-          }
-        }
-      } catch (_) {}
-    }
-    final createdAt = DateTime.tryParse('${map['created_at'] ?? ''}');
-    final updatedAt = DateTime.tryParse('${map['updated_at'] ?? ''}');
-    return EntryTemplate(
-      id: '${map['id'] ?? ''}',
-      name: '${map['name'] ?? ''}',
-      title: '${map['title'] ?? ''}',
-      body: '${map['body'] ?? ''}',
-      category: '${map['category'] ?? ''}',
-      tags: tags,
-      createdAt: createdAt ?? DateTime.now(),
-      updatedAt: updatedAt ?? createdAt ?? DateTime.now(),
     );
   }
 

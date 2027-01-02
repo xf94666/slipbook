@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
@@ -7,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
@@ -21,9 +19,11 @@ import '../../state/draft_store.dart';
 import '../../widgets/entry_history_sheet.dart';
 import '../../widgets/entry_more_menu.dart';
 import '../../widgets/name_input_dialog.dart';
+import '../../widgets/markdown_toc.dart';
 import 'edit_history.dart';
+import 'editor_persistence.dart';
 import 'image_import_page.dart';
-import 'markdown_blocks.dart';
+import '../../core/markdown/markdown_blocks.dart';
 import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
@@ -93,7 +93,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   bool _lastCanRedo = false;
   bool _initialScrollConsumed = false;
   bool _selectionHintShown = false;
-  Timer? _draftTimer;
+  late final EditorDraftManager _draft;
 
   String get _draftKey => 'entry:${widget.entry?.id ?? 'new'}';
 
@@ -116,11 +116,24 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     _tags = [...?templateTags];
     _linkedFileIds = [...?widget.entry?.linkedFileIds];
     _pinned = widget.entry?.pinned ?? false;
+    _draft = EditorDraftManager(
+      store: () => AppScope.of(context).drafts,
+      draftKey: () => _draftKey,
+      snapshot: () => DraftData(
+        title: _titleController.text,
+        body: _bodyController.text,
+        category: _category,
+        tags: _tags,
+        savedAt: DateTime.now(),
+      ),
+      isMounted: () => mounted,
+      isSaving: () => _saving,
+    );
     _titleController.addListener(_onTitleChanged);
     _bodyController.addListener(_onBodyChanged);
     if (template != null) {
       _draftReady = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _clearDraft());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _draft.clear());
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraft());
     }
@@ -132,7 +145,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
 
   @override
   void dispose() {
-    _draftTimer?.cancel();
+    _draft.dispose();
     _titleController
       ..removeListener(_onTitleChanged)
       ..dispose();
@@ -185,15 +198,14 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   Future<void> _restoreDraft() async {
-    final scope = AppScope.of(context);
-    final draft = await scope.drafts.read(_draftKey);
+    final draft = await _draft.read();
     if (!mounted) return;
     if (draft != null) {
       final same =
           draft.title == _titleController.text &&
           draft.body == _bodyController.text &&
           draft.category == _category &&
-          _sameTags(draft.tags, _tags);
+          sameTagSet(draft.tags, _tags);
       if (!same) {
         _titleController.text = draft.title;
         _bodyController.text = draft.body;
@@ -209,46 +221,9 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     _draftReady = true;
   }
 
-  bool _sameTags(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    final left = [...a]..sort();
-    final right = [...b]..sort();
-    for (var i = 0; i < left.length; i++) {
-      if (left[i] != right[i]) return false;
-    }
-    return true;
-  }
-
-  bool _sameStringList(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
   void _scheduleDraft() {
     if (!_draftReady || _saving) return;
-    _draftTimer?.cancel();
-    _draftTimer = Timer(const Duration(milliseconds: 700), _writeDraft);
-  }
-
-  Future<void> _writeDraft() async {
-    if (!mounted || _saving) return;
-    await AppScope.of(context).drafts.write(
-      _draftKey,
-      DraftData(
-        title: _titleController.text,
-        body: _bodyController.text,
-        category: _category,
-        tags: _tags,
-        savedAt: DateTime.now(),
-      ),
-    );
-  }
-
-  Future<void> _clearDraft() async {
-    await AppScope.of(context).drafts.clear(_draftKey);
+    _draft.schedule();
   }
 
   Future<void> _resetDraft() async {
@@ -264,7 +239,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       _draftRestored = false;
       _dirty = false;
     });
-    await _clearDraft();
+    await _draft.clear();
   }
 
   Future<void> _save() async {
@@ -280,14 +255,16 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     final now = DateTime.now();
     final base = widget.entry;
     final sortedTags = [..._tags]..sort();
-    if (base != null &&
-        base.title == title &&
-        base.body == body &&
-        base.category == _category &&
-        _sameTags(base.tags, sortedTags) &&
-        _sameStringList(base.linkedFileIds, _linkedFileIds)) {
+    if (isSavedEntryUnchanged(
+      base: base,
+      title: title,
+      body: body,
+      category: _category,
+      sortedTags: sortedTags,
+      linkedFileIds: _linkedFileIds,
+    )) {
       // 没有任何改动：不写库、不刷新 updatedAt、不加编辑历史（避免“只看没改”也进每日概览）。
-      await _clearDraft();
+      await _draft.clear();
       if (!mounted) return;
       setState(() {
         _dirty = false;
@@ -297,54 +274,19 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       return;
     }
     setState(() => _saving = true);
-    final history = [...?base?.history];
-    if (base == null) {
-      history.add(
-        EntryHistory(
-          at: now,
-          delta: body.length,
-          size: body.length,
-          first: true,
-        ),
-      );
-    } else {
-      history.add(
-        EntryHistory(
-          at: now,
-          delta: body.length - base.body.length,
-          size: body.length,
-        ),
-      );
-    }
-    if (history.length > 60) {
-      history.removeRange(0, history.length - 60);
-    }
-    final entry = base != null
-        ? base.copyWith(
-            title: title,
-            body: body,
-            category: _category,
-            tags: sortedTags,
-            linkedFileIds: [..._linkedFileIds],
-            pinned: _pinned,
-            updatedAt: now,
-            history: history,
-          )
-        : Entry(
-            id: const Uuid().v4(),
-            title: title,
-            body: body,
-            category: _category,
-            tags: sortedTags,
-            linkedFileIds: [..._linkedFileIds],
-            pinned: _pinned,
-            createdAt: now,
-            updatedAt: now,
-            history: history,
-          );
+    final entry = buildEntryForSave(
+      base: base,
+      title: title,
+      body: body,
+      category: _category,
+      tags: _tags,
+      linkedFileIds: _linkedFileIds,
+      pinned: _pinned,
+      now: now,
+    );
     try {
       await scope.entries.saveEntry(entry);
-      await _clearDraft();
+      await _draft.clear();
       if (mounted) {
         setState(() {
           _dirty = false;
@@ -478,7 +420,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     );
     if (confirmed != true || !mounted) return;
     await AppScope.of(context).entries.trashEntry(target.id);
-    await _clearDraft();
+    await _draft.clear();
     if (!mounted) return;
     setState(() {
       _dirty = false;
@@ -659,7 +601,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     );
     if (!mounted || action == null || action == 'cancel') return;
     if (action == 'discard') {
-      await _clearDraft();
+      await _draft.clear();
       if (mounted) {
         setState(() {
           _dirty = false;
@@ -1357,144 +1299,31 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     live?.jumpToBlock(heading.blockIndex);
   }
 
-  Widget _buildEditorTocItems(
-    List<MarkdownHeading> headings, {
-    required bool inDrawer,
-  }) {
-    final activeBlock = _activeHeadingBlock ?? headings.first.blockIndex;
-    return ListView.builder(
-      key: ValueKey(
-        inDrawer ? 'editor-toc-list-drawer' : 'editor-toc-list-rail',
-      ),
-      primary: false,
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      itemCount: headings.length,
-      itemBuilder: (context, index) {
-        final heading = headings[index];
-        final indent = (heading.level - 1).clamp(0, 5).toDouble() * 14;
-        final label = heading.text.trim().isEmpty ? '（无标题）' : heading.text;
-        final active = heading.blockIndex == activeBlock;
-        return InkWell(
-          key: ValueKey('editor-toc-item:$index'),
-          onTap: () => _jumpToHeading(heading, closeDrawer: inDrawer),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            color: active ? AppColors.accentSoft : null,
-            padding: EdgeInsets.fromLTRB(16 + indent, 12, 16, 12),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: heading.level <= 2 ? 13 : 12,
-                fontWeight: heading.level <= 2 || active
-                    ? FontWeight.w600
-                    : FontWeight.w400,
-                color: active ? AppColors.accentDeep : AppColors.ink2,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Widget _buildEditorTocDrawer(
     BuildContext context,
     List<MarkdownHeading> headings,
   ) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    return Drawer(
-      key: const ValueKey('editor-toc-drawer'),
-      width: math.min(320.0, screenWidth * 0.82),
-      backgroundColor: AppColors.card,
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
-              child: Row(
-                children: [
-                  Icon(Icons.toc, size: 18, color: AppColors.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '目录 · ${headings.length}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('editor-toc-close'),
-                    tooltip: '关闭目录',
-                    onPressed: () =>
-                        _scaffoldKey.currentState?.closeEndDrawer(),
-                    icon: const Icon(Icons.close, size: 19),
-                    color: AppColors.muted,
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(child: _buildEditorTocItems(headings, inDrawer: true)),
-          ],
-        ),
-      ),
+    return MarkdownTocDrawer(
+      headings: headings,
+      keyPrefix: 'editor-toc',
+      drawerKey: const ValueKey('editor-toc-drawer'),
+      closeKey: const ValueKey('editor-toc-close'),
+      onClose: () => _scaffoldKey.currentState?.closeEndDrawer(),
+      activeBlock: _activeHeadingBlock,
+      highlightActive: true,
+      onTap: _jumpToHeading,
     );
   }
 
   Widget _buildEditorTocRail(List<MarkdownHeading> headings) {
-    return Container(
-      key: const ValueKey('editor-toc-rail'),
-      width: 232,
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        border: Border(left: BorderSide(color: AppColors.line)),
-      ),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 4, 6),
-              child: Row(
-                children: [
-                  Icon(Icons.toc, size: 17, color: AppColors.accent),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      '目录 · ${headings.length}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('editor-toc-collapse'),
-                    tooltip: '收起目录',
-                    onPressed: () => setState(() => _wideTocVisible = false),
-                    icon: const Icon(Icons.chevron_right, size: 19),
-                    color: AppColors.muted,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(child: _buildEditorTocItems(headings, inDrawer: false)),
-          ],
-        ),
-      ),
+    return MarkdownTocRail(
+      headings: headings,
+      keyPrefix: 'editor-toc',
+      activeBlock: _activeHeadingBlock,
+      highlightActive: true,
+      onTap: _jumpToHeading,
+      onCollapse: () => setState(() => _wideTocVisible = false),
+      collapseKey: const ValueKey('editor-toc-collapse'),
     );
   }
 

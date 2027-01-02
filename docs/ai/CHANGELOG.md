@@ -13,6 +13,15 @@
 - 关联：...
 ```
 
+## 2027-01-02 | 重构 | 整体结构梳理：旧题库清理、后端分模块、Session/编辑器/目录职责拆分
+
+- 改动：
+  - 后端：新增 `shared/http.mjs`、`shared/router.mjs`、`server/app.js` 与 `server/routes/{health,auth,feedback,sync,admin,desktop}.js`；`server/server.js` 只保留启动/TLS/静态文件/桌面桥接线；删除 `server/lib/store.js`、`exam.js`、`docx.js`、`tools/import.js` 及 `banks/bank_questions/attempts` 建表定义（旧库已有表不主动删）；`auth-center/server.mjs` 复用公共 HTTP 工具。旧备份导入链路 `flutter_app/lib/data/legacy/legacy_importer.dart` 保留。
+  - Flutter：`markdown_blocks.dart` 从 `features/editor` 移到 `core/markdown`，消除 `widgets/markdown_view.dart` 对 features 的反向依赖；`SessionController` 拆出 `SessionBackup`、`SessionSync`、`ImportCoordinator`，对外 API 作门面保持不变；`EntryEditorPage` 抽离草稿自动保存与保存构造到 `editor_persistence.dart`，目录列表/抽屉/侧栏抽到 `widgets/markdown_toc.dart` 供详情页共用；移除 `Entry` / `EntryTemplate` / `LibraryFile` 已无调用的 `toDbMap/fromDbMap`；`schema_helpers.parseJsonStringList` 解析异常输出调试日志；删除空的 `features/editor/template_editor_page.dart`。
+- 验证：后端 `node --check` 与 13 个 Node 测试（account-password/admin/auth-center-backend/auth-center/auth-center-ui-guard/auth-oauth/desktop-update/feedback-cli/feedback/health/security/shadow-auth/sync）全部通过；`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 216 个测试全部通过。
+- 提交/分支：`refactor/structure`（worktree `refactor-structure`，尚未提交、未合并 main、未发版）。
+- 关联：`docs/ai/STATE.md`「模块边界（2027-01-02 重构）」；不改数据库表结构、旧备份导入和自动备份保留口径。
+
 ## 2027-01-01 | #21 / #25 | 移除添加资料入口，分享页与插入文档选择器复用主页筛选
 
 - 改动：删除详情页「添加资料」胶囊与关联资料列表、编辑页标题曲别针「添加资料」与「关联资料」胶囊及弹窗，只保留正文内「插入文档」（仅插条目链接）；新增共享 `entry_filter_bar.dart`（`EntrySearchField` / `EntryFilterBar`）并让 `FilterSheet` 支持受控模式，主页、分享页、插入文档选择器共用同一套搜索与筛选（常用分类最多 4 个 +「更多筛选」含标签，选择页不提供新建）；`EntriesController` 新增 `setFilter` 并抽出 `filterEntries`；空正文资料条目提示改为指向右上角「更多 → 用其他应用打开」。旧 `linkedFileIds` 字段与保存逻辑保持不动。

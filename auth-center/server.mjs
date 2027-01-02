@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sendJson, errorJson, readBody, bearer } from '../shared/http.mjs';
 import { openAuthDb, closeAuthDb } from './lib/db.js';
 import {
   accountStatus, register, login, resolveAuth, publicUser, getInviteConfig,
@@ -22,22 +23,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const WEB = path.join(__dirname, 'web');
 
-const MAX_BODY = 2 * 1024 * 1024;
 const AUTH_WINDOW = 10 * 60 * 1000;
 const AUTH_MAX_FAILS = 15;
 const ACCOUNT_MAX_FAILS = 10;
 
-function isLoopback(addr) {
-  const a = String(addr || '');
-  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
-}
-
+// 只信任回环连接上的 X-Forwarded-For，取第一个 IP，避免局域网直连伪造。
 function clientIp(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   const remote = String(req.socket.remoteAddress || 'unknown');
-  // 只在回环连接上信任 X-Forwarded-For，取第一个 IP，避免局域网直连伪造。
-  if (isLoopback(remote)) {
-    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    if (xff) return xff;
+  if (remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1') {
+    return forwarded || remote;
   }
   return remote;
 }
@@ -80,53 +75,6 @@ function createRateLimit() {
     else rec.count += 1;
   };
   return { blockedIp, blockedAccount, noteIp, noteAccount };
-}
-
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on('data', (c) => {
-      size += c.length;
-      if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return; }
-      chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
-  });
-}
-
-function securityHeaders(res, type = 'application/json; charset=utf-8') {
-  res.writeHead(200, {
-    'Content-Type': type,
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'DENY',
-    'Referrer-Policy': 'no-referrer',
-    'Strict-Transport-Security': 'max-age=15552000',
-  });
-}
-
-function sendJson(res, code, obj) {
-  res.writeHead(code, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'DENY',
-    'Referrer-Policy': 'no-referrer',
-    'Strict-Transport-Security': 'max-age=15552000',
-  });
-  res.end(JSON.stringify(obj));
-}
-
-function errorJson(res, e, fallback = 400) {
-  sendJson(res, e.status || fallback, { ok: false, error: String(e.message || e) });
-}
-
-function bearer(req) {
-  const h = String(req.headers.authorization || '');
-  const m = h.match(/^Bearer\s+(.+)$/i);
-  return m ? m[1].trim() : '';
 }
 
 function requestApp(req, body) {

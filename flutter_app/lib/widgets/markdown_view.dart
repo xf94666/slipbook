@@ -5,7 +5,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/theme/app_theme.dart';
-import '../features/editor/markdown_blocks.dart';
+import '../core/markdown/markdown_blocks.dart';
 
 typedef LocalImageResolver = Future<File?> Function(String fileId);
 

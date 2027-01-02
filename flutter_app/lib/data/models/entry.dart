@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import '../../core/utils/formatters.dart';
 
 class EntryHistory {
@@ -90,64 +88,6 @@ class Entry {
       trashedAt: identical(trashedAt, _unset)
           ? this.trashedAt
           : trashedAt as DateTime?,
-    );
-  }
-
-  Map<String, Object?> toDbMap() => {
-    'id': id,
-    'title': title,
-    'body': body,
-    'category': category,
-    'tags': jsonEncode(tags),
-    'linked_file_ids': jsonEncode(linkedFileIds),
-    'created_at': createdAt.toIso8601String(),
-    'updated_at': updatedAt.toIso8601String(),
-    'history': jsonEncode(history.map((h) => h.toJson()).toList()),
-    'pinned': pinned ? 1 : 0,
-    'trashed_at': trashedAt?.toIso8601String(),
-  };
-
-  factory Entry.fromDbMap(Map<String, Object?> map) {
-    List<String> readList(Object? raw) {
-      if (raw is! String || raw.isEmpty) return const [];
-      try {
-        final value = jsonDecode(raw);
-        if (value is List) return value.map((e) => '$e').toList();
-      } catch (_) {}
-      return const [];
-    }
-
-    final history = <EntryHistory>[];
-    final rawHistory = map['history'];
-    if (rawHistory is String && rawHistory.isNotEmpty) {
-      try {
-        final value = jsonDecode(rawHistory);
-        if (value is List) {
-          for (final item in value) {
-            if (item is Map) {
-              history.add(
-                EntryHistory.fromJson(Map<String, dynamic>.from(item)),
-              );
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    return Entry(
-      id: '${map['id'] ?? ''}',
-      title: '${map['title'] ?? ''}',
-      body: '${map['body'] ?? ''}',
-      category: '${map['category'] ?? ''}',
-      tags: readList(map['tags']),
-      linkedFileIds: readList(map['linked_file_ids']),
-      createdAt:
-          DateTime.tryParse('${map['created_at'] ?? ''}') ?? DateTime.now(),
-      updatedAt:
-          DateTime.tryParse('${map['updated_at'] ?? ''}') ?? DateTime.now(),
-      history: history,
-      pinned: (map['pinned'] as num?)?.toInt() == 1,
-      trashedAt: DateTime.tryParse('${map['trashed_at'] ?? ''}'),
     );
   }
 

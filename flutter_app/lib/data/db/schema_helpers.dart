@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 /// v8 数据库的公共辅助：时间戳换算、规范化指纹、分类/标签关联读写。
@@ -60,7 +61,10 @@ List<String> parseJsonStringList(Object? raw) {
     if (decoded is List) {
       return normalizeNames(decoded.map((e) => '$e'));
     }
-  } catch (_) {}
+    debugPrint('SchemaHelpers: 标签/分类 JSON 不是数组，已忽略');
+  } catch (error) {
+    debugPrint('SchemaHelpers: 标签/分类 JSON 解析失败，已忽略：$error');
+  }
   return const [];
 }
 
