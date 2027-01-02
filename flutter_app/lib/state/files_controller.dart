@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
@@ -99,6 +100,7 @@ class FilesController extends ChangeNotifier {
         final stored = await _store.fileFor(storedName);
         final name = p.basenameWithoutExtension(path);
         final now = DateTime.now();
+        final digest = sha256.convert(await stored.readAsBytes()).toString();
         final file = LibraryFile(
           id: id,
           name: name,
@@ -110,6 +112,7 @@ class FilesController extends ChangeNotifier {
           note: '',
           createdAt: now,
           updatedAt: now,
+          sha256: digest,
         );
         await _repository.saveFile(file);
         imported.add(file);

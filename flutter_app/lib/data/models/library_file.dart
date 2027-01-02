@@ -13,6 +13,7 @@ class LibraryFile {
     required this.createdAt,
     required this.updatedAt,
     this.trashedAt,
+    this.sha256 = '',
   });
 
   final String id;
@@ -26,6 +27,9 @@ class LibraryFile {
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? trashedAt;
+
+  /// 原件字节的 sha256（v8 起用于内容指纹；旧数据可能为空串）。
+  final String sha256;
 
   String get displayName => name.trim().isEmpty ? '未命名资料' : name.trim();
 
@@ -64,6 +68,7 @@ class LibraryFile {
       trashedAt: identical(trashedAt, _unset)
           ? this.trashedAt
           : trashedAt as DateTime?,
+      sha256: sha256,
     );
   }
 
@@ -79,6 +84,7 @@ class LibraryFile {
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
     'trashed_at': trashedAt?.toIso8601String(),
+    'sha256': sha256,
   };
 
   factory LibraryFile.fromDbMap(Map<String, Object?> map) {
@@ -104,6 +110,7 @@ class LibraryFile {
       updatedAt:
           DateTime.tryParse('${map['updated_at'] ?? ''}') ?? DateTime.now(),
       trashedAt: DateTime.tryParse('${map['trashed_at'] ?? ''}'),
+      sha256: '${map['sha256'] ?? ''}',
     );
   }
 
