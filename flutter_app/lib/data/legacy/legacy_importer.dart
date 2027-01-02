@@ -76,9 +76,11 @@ class LegacyImportReport {
   final List<String> issues;
 }
 
-/// 读取旧版 0.7.2 或新版导出的 `data.json + docs/ (+ manifest.json)` ZIP。
+/// 读取旧版 0.7.x / 8.7.2 导出的 `data.json + docs/ (+ manifest.json)` ZIP，
+/// 以及 v8 起的格式 v3 导出包（`data.documents`）。
 ///
-/// 只导入记录、分类、模板、资料元数据和原件；旧批注、垃圾站和账号 token 暂不导入。
+/// 旧格式：只导入记录、分类、模板、资料元数据和原件；旧批注、垃圾站和账号 token 不导入。
+/// v3：笔记与资料统一导入，资料按 `inStream` 决定是否生成 `file_<id>` 条目。
 class LegacyImporter {
   LegacyImporter({
     required this.entries,
@@ -137,6 +139,22 @@ class LegacyImporter {
     return null;
   }
 
+  bool _isV3(Map<String, dynamic> payload) =>
+      (payload['format'] as num?)?.toInt() == 3;
+
+  List<Map<String, dynamic>> _splitDocuments(
+    Map<String, dynamic> data, {
+    required bool onlyFiles,
+  }) {
+    final docs = _list(data['documents']);
+    return docs
+        .where((doc) {
+          final isFile = '${doc['kind'] ?? 'note'}' == 'file';
+          return onlyFiles ? isFile : !isFile;
+        })
+        .toList();
+  }
+
   List<String> _verifyArchive(
     Archive archive,
     Map<String, dynamic> payload,
@@ -146,8 +164,13 @@ class LegacyImporter {
     final manifest = _manifest(archive);
     if (manifest == null) return issues;
     final data = Map<String, dynamic>.from(payload['data'] as Map);
-    final records = _list(data['records']);
-    final fileList = _list(data['filesCache']);
+    final isV3 = _isV3(payload);
+    final records = isV3
+        ? _splitDocuments(data, onlyFiles: false)
+        : _list(data['records']);
+    final fileList = isV3
+        ? _splitDocuments(data, onlyFiles: true)
+        : _list(data['filesCache']);
     final categories = _strings(data['categories']);
     final templateList = _list(data['templates']);
     final docsInArchive = archive.files
@@ -158,7 +181,14 @@ class LegacyImporter {
         manifest.dataSha256 != actualDataHash) {
       issues.add('data.json 校验和不一致，压缩包可能损坏');
     }
-    if (manifest.recordCount != records.length) {
+    if (isV3) {
+      final documents = _list(data['documents']);
+      if (manifest.recordCount != documents.length) {
+        issues.add(
+          '记录数量不一致：清单 ${manifest.recordCount}，实际 ${documents.length}',
+        );
+      }
+    } else if (manifest.recordCount != records.length) {
       issues.add(
         '记录数量不一致：清单 ${manifest.recordCount}，实际 ${records.length}',
       );
@@ -203,8 +233,13 @@ class LegacyImporter {
     final read = await _read(zipFile);
     final payload = read.payload;
     final data = Map<String, dynamic>.from(payload['data'] as Map);
-    final records = _list(data['records']);
-    final files = _list(data['filesCache']);
+    final isV3 = _isV3(payload);
+    final records = isV3
+        ? _splitDocuments(data, onlyFiles: false)
+        : _list(data['records']);
+    final files = isV3
+        ? _splitDocuments(data, onlyFiles: true)
+        : _list(data['filesCache']);
     final categories = _strings(data['categories']);
     final templateList = _list(data['templates']);
     final dataFile = _findFile(read.archive, 'data.json');
@@ -259,6 +294,281 @@ class LegacyImporter {
     }
     final backupPath = await _backupDatabase();
 
+    if (_isV3(read.payload)) {
+      return _importV3(
+        archive: read.archive,
+        data: data,
+        manifest: manifest,
+        archiveIssues: archiveIssues,
+        backupPath: backupPath,
+      );
+    }
+
+    var importedRecords = 0;
+    var importedFiles = 0;
+    var importedTemplates = 0;
+    var importedCategories = 0;
+    var skipped = 0;
+    var failed = 0;
+    final missing = <String>[];
+    final issues = <String>[...archiveIssues];
+    final failedRecordIds = <String>{};
+    final failedFileIds = <String>{};
+    final manifestDocs = {
+      for (final doc in manifest?.docs ?? const <BackupDoc>[]) doc.path: doc,
+    };
+
+    Future<void> ensureCategory(String category) async {
+      final value = category.trim();
+      if (value.isEmpty) return;
+      final before = await entries.listCategories();
+      if (!before.contains(value)) {
+        await entries.saveCategory(value);
+        importedCategories++;
+      }
+    }
+
+    Future<void> importTemplates() async {
+      final templateList = _list(data['templates']);
+      for (final raw in templateList) {
+        final id = '${raw['id'] ?? ''}'.trim();
+        if (id.isEmpty) {
+          issues.add('模板缺少 id，已跳过');
+          continue;
+        }
+        try {
+          final templateSink = templates;
+          if (templateSink == null) {
+            failed++;
+            issues.add('模板「${raw['name'] ?? id}」未导入：当前没有模板存储');
+            continue;
+          }
+          final createdAt =
+              DateTime.tryParse('${raw['createdAt'] ?? ''}') ?? DateTime.now();
+          final updatedAt =
+              DateTime.tryParse('${raw['updatedAt'] ?? ''}') ?? createdAt;
+          await templateSink.save(
+            EntryTemplate(
+              id: id,
+              name: '${raw['name'] ?? ''}'.trim(),
+              title: '${raw['title'] ?? ''}',
+              body: '${raw['body'] ?? ''}',
+              category: '${raw['category'] ?? ''}'.trim(),
+              tags: _strings(raw['tags']),
+              createdAt: createdAt,
+              updatedAt: updatedAt,
+            ),
+          );
+          importedTemplates++;
+        } catch (error) {
+          failed++;
+          issues.add('模板「${raw['name'] ?? id}」导入失败：$error');
+        }
+      }
+    }
+
+    final categories = _strings(data['categories']);
+    for (final category in categories) {
+      try {
+        await ensureCategory(category);
+      } catch (error) {
+        failed++;
+        issues.add('分类「$category」导入失败：$error');
+      }
+    }
+
+    await importTemplates();
+
+    final records = _list(data['records']);
+    for (final raw in records) {
+      final id = '${raw['id'] ?? ''}'.trim();
+      if (id.isEmpty) {
+        failed++;
+        issues.add('有一条记录缺少 id，无法导入');
+        continue;
+      }
+      try {
+        if (await entries.getEntry(id) != null) {
+          skipped++;
+          continue;
+        }
+        final content = '${raw['content'] ?? raw['body'] ?? ''}';
+        final title = '${raw['title'] ?? ''}'.trim().isEmpty
+            ? snippetOf(content, max: 24)
+            : '${raw['title']}'.trim();
+        final linkedFileIds = <String>[];
+        for (final item in _strings(raw['linkedFileIds'])) {
+          final fileId = item.trim();
+          if (fileId.isNotEmpty && !linkedFileIds.contains(fileId)) {
+            linkedFileIds.add(fileId);
+          }
+        }
+        if (linkedFileIds.isEmpty) {
+          final paperId = '${raw['paperId'] ?? ''}'.trim();
+          if (paperId.isNotEmpty) linkedFileIds.add(paperId);
+        }
+        final createdAt =
+            DateTime.tryParse('${raw['createdAt'] ?? ''}') ?? DateTime.now();
+        final updatedAt =
+            DateTime.tryParse('${raw['updatedAt'] ?? ''}') ?? createdAt;
+        final category = '${raw['category'] ?? ''}'.trim();
+        await ensureCategory(category);
+        await entries.saveEntry(
+          Entry(
+            id: id,
+            title: title,
+            body: content,
+            category: category,
+            tags: _strings(raw['tags']),
+            linkedFileIds: linkedFileIds,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            history: _parseHistory(raw['history']),
+          ),
+        );
+        importedRecords++;
+      } catch (error) {
+        failed++;
+        failedRecordIds.add(id);
+        issues.add('记录「${raw['title'] ?? id}」导入失败：$error');
+      }
+    }
+
+    final fileList = _list(data['filesCache']);
+    for (final raw in fileList) {
+      final id = '${raw['id'] ?? ''}'.trim();
+      if (id.isEmpty) {
+        failed++;
+        issues.add('有一份资料缺少 id，无法导入');
+        continue;
+      }
+      final displayName = '${raw['name'] ?? raw['fileName'] ?? id}';
+      try {
+        if (await files.getFile(id) != null) {
+          skipped++;
+          continue;
+        }
+        final oldName = '${raw['fileName'] ?? ''}'.trim();
+        final entry = _findDoc(read.archive, oldName);
+        if (entry == null) {
+          missing.add(displayName);
+          failed++;
+          failedFileIds.add(id);
+          issues.add('资料「$displayName」缺少原件');
+          continue;
+        }
+        final bytes = List<int>.from(entry.content);
+        final docPath = entry.name;
+        final expectedDoc = manifestDocs[docPath];
+        if (expectedDoc != null &&
+            (expectedDoc.size != bytes.length ||
+                (expectedDoc.sha256.isNotEmpty &&
+                    sha256.convert(bytes).toString() != expectedDoc.sha256))) {
+          failed++;
+          failedFileIds.add(id);
+          issues.add('资料「$displayName」原件校验失败');
+          continue;
+        }
+        final base = p
+            .basename(oldName)
+            .replaceAll(RegExp(r'[\\/:*?"<>|\r\n]'), '_');
+        final storedName = await store.writeBytes('${id}_$base', bytes);
+        final createdAt =
+            DateTime.tryParse('${raw['createdAt'] ?? ''}') ?? DateTime.now();
+        final updatedAt =
+            DateTime.tryParse('${raw['updatedAt'] ?? ''}') ?? createdAt;
+        final category = '${raw['category'] ?? ''}'.trim();
+        await ensureCategory(category);
+        await files.saveFile(
+          LibraryFile(
+            id: id,
+            name:
+                '${raw['name'] ?? p.basenameWithoutExtension(oldName)}',
+            category: category,
+            ext: '${raw['ext'] ?? p.extension(oldName)}',
+            size: bytes.length,
+            storedName: storedName,
+            tags: _strings(raw['tags']),
+            note: '${raw['note'] ?? ''}',
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            sha256: sha256.convert(bytes).toString(),
+          ),
+        );
+        final entryId = 'file_$id';
+        final standalone = raw['standalone'] != false;
+        if (standalone && await entries.getEntry(entryId) == null) {
+          await entries.saveEntry(
+            Entry(
+              id: entryId,
+              title: '${raw['name'] ?? p.basenameWithoutExtension(oldName)}',
+              body: '${raw['note'] ?? ''}',
+              category: category,
+              tags: _strings(raw['tags']),
+              linkedFileIds: [id],
+              createdAt: createdAt,
+              updatedAt: updatedAt,
+              history: const [],
+            ),
+          );
+        }
+        importedFiles++;
+      } catch (error) {
+        failed++;
+        failedFileIds.add(id);
+        issues.add('资料「$displayName」导入失败：$error');
+      }
+    }
+
+    // 写入后再按压缩包清单逐项核对是否真的存在。
+    for (final raw in records) {
+      final id = '${raw['id'] ?? ''}'.trim();
+      if (id.isEmpty) continue;
+      if (failedRecordIds.contains(id)) continue;
+      if (await entries.getEntry(id) == null) {
+        issues.add('记录「${raw['title'] ?? id}」写入后未在数据库中找到');
+      }
+    }
+    for (final raw in fileList) {
+      final id = '${raw['id'] ?? ''}'.trim();
+      if (id.isEmpty) continue;
+      if (failedFileIds.contains(id)) continue;
+      final stored = await files.getFile(id);
+      if (stored == null) {
+        issues.add('资料「${raw['name'] ?? id}」写入后未在数据库中找到');
+        continue;
+      }
+      final original = await store.fileFor(stored.storedName);
+      if (!await original.exists() ||
+          await original.length() != stored.size) {
+        issues.add('资料「${stored.name}」原件写入不完整');
+      }
+    }
+    final uniqueIssues = issues.toSet().toList();
+    return LegacyImportReport(
+      records: importedRecords,
+      files: importedFiles,
+      templates: importedTemplates,
+      categories: importedCategories,
+      expectedRecords: records.length,
+      expectedFiles: fileList.length,
+      skipped: skipped,
+      failed: failed,
+      verified: uniqueIssues.isEmpty,
+      backupPath: backupPath,
+      missingFiles: missing,
+      issues: uniqueIssues,
+    );
+  }
+
+  /// 格式 v3：`data.documents` 是统一文档列表。
+  Future<LegacyImportReport> _importV3({
+    required Archive archive,
+    required Map<String, dynamic> data,
+    required BackupManifest? manifest,
+    required List<String> archiveIssues,
+    required String? backupPath,
+  }) async {
     var importedRecords = 0;
     var importedFiles = 0;
     var importedTemplates = 0;
@@ -330,12 +640,12 @@ class LegacyImporter {
       }
     }
 
-    final records = _list(data['records']);
-    for (final raw in records) {
+    final noteDocs = _splitDocuments(data, onlyFiles: false);
+    for (final raw in noteDocs) {
       final id = '${raw['id'] ?? ''}'.trim();
       if (id.isEmpty) {
         failed++;
-        issues.add('有一条记录缺少 id，无法导入');
+        issues.add('有一篇文档缺少 id，无法导入');
         continue;
       }
       try {
@@ -354,21 +664,6 @@ class LegacyImporter {
             linkedFileIds.add(fileId);
           }
         }
-        if (linkedFileIds.isEmpty) {
-          final paperId = '${raw['paperId'] ?? ''}'.trim();
-          if (paperId.isNotEmpty) linkedFileIds.add(paperId);
-        }
-        final history = <EntryHistory>[];
-        final rawHistory = raw['history'];
-        if (rawHistory is List) {
-          for (final item in rawHistory) {
-            if (item is Map) {
-              history.add(
-                EntryHistory.fromJson(Map<String, dynamic>.from(item)),
-              );
-            }
-          }
-        }
         final createdAt =
             DateTime.tryParse('${raw['createdAt'] ?? ''}') ?? DateTime.now();
         final updatedAt =
@@ -385,7 +680,9 @@ class LegacyImporter {
             linkedFileIds: linkedFileIds,
             createdAt: createdAt,
             updatedAt: updatedAt,
-            history: history,
+            history: _parseHistory(raw['history']),
+            pinned: raw['pinned'] == true,
+            trashedAt: DateTime.tryParse('${raw['trashedAt'] ?? ''}'),
           ),
         );
         importedRecords++;
@@ -396,22 +693,25 @@ class LegacyImporter {
       }
     }
 
-    final fileList = _list(data['filesCache']);
-    for (final raw in fileList) {
+    final fileDocs = _splitDocuments(data, onlyFiles: true);
+    for (final raw in fileDocs) {
       final id = '${raw['id'] ?? ''}'.trim();
       if (id.isEmpty) {
         failed++;
         issues.add('有一份资料缺少 id，无法导入');
         continue;
       }
-      final displayName = '${raw['name'] ?? raw['fileName'] ?? id}';
+      final attachment = raw['attachment'] is Map
+          ? Map<String, dynamic>.from(raw['attachment'] as Map)
+          : const <String, dynamic>{};
+      final displayName = '${raw['title'] ?? attachment['storedName'] ?? id}';
       try {
         if (await files.getFile(id) != null) {
           skipped++;
           continue;
         }
-        final oldName = '${raw['fileName'] ?? ''}'.trim();
-        final entry = _findDoc(read.archive, oldName);
+        final oldName = '${attachment['storedName'] ?? ''}'.trim();
+        final entry = _findDoc(archive, oldName);
         if (entry == null) {
           missing.add(displayName);
           failed++;
@@ -420,8 +720,7 @@ class LegacyImporter {
           continue;
         }
         final bytes = List<int>.from(entry.content);
-        final docPath = entry.name;
-        final expectedDoc = manifestDocs[docPath];
+        final expectedDoc = manifestDocs[entry.name];
         if (expectedDoc != null &&
             (expectedDoc.size != bytes.length ||
                 (expectedDoc.sha256.isNotEmpty &&
@@ -440,36 +739,43 @@ class LegacyImporter {
         final updatedAt =
             DateTime.tryParse('${raw['updatedAt'] ?? ''}') ?? createdAt;
         final category = '${raw['category'] ?? ''}'.trim();
+        final title = '${raw['title'] ?? ''}'.trim().isEmpty
+            ? p.basenameWithoutExtension(oldName)
+            : '${raw['title']}'.trim();
+        final content = '${raw['content'] ?? raw['body'] ?? ''}';
+        final tags = _strings(raw['tags']);
+        final history = _parseHistory(raw['history']);
         await ensureCategory(category);
         await files.saveFile(
           LibraryFile(
             id: id,
-            name:
-                '${raw['name'] ?? p.basenameWithoutExtension(oldName)}',
+            name: title,
             category: category,
-            ext: '${raw['ext'] ?? p.extension(oldName)}',
+            ext: '${attachment['ext'] ?? p.extension(oldName)}',
             size: bytes.length,
             storedName: storedName,
-            tags: _strings(raw['tags']),
-            note: '${raw['note'] ?? ''}',
+            tags: tags,
+            note: content,
             createdAt: createdAt,
             updatedAt: updatedAt,
+            sha256: sha256.convert(bytes).toString(),
           ),
         );
+        final inStream = raw['inStream'] != false;
         final entryId = 'file_$id';
-        final standalone = raw['standalone'] != false;
-        if (standalone && await entries.getEntry(entryId) == null) {
+        if (inStream && await entries.getEntry(entryId) == null) {
           await entries.saveEntry(
             Entry(
               id: entryId,
-              title: '${raw['name'] ?? p.basenameWithoutExtension(oldName)}',
-              body: '${raw['note'] ?? ''}',
+              title: title,
+              body: content,
               category: category,
-              tags: _strings(raw['tags']),
+              tags: tags,
               linkedFileIds: [id],
               createdAt: createdAt,
               updatedAt: updatedAt,
-              history: const [],
+              history: history,
+              pinned: raw['pinned'] == true,
             ),
           );
         }
@@ -481,8 +787,7 @@ class LegacyImporter {
       }
     }
 
-    // 写入后再按压缩包清单逐项核对是否真的存在。
-    for (final raw in records) {
+    for (final raw in noteDocs) {
       final id = '${raw['id'] ?? ''}'.trim();
       if (id.isEmpty) continue;
       if (failedRecordIds.contains(id)) continue;
@@ -490,13 +795,13 @@ class LegacyImporter {
         issues.add('记录「${raw['title'] ?? id}」写入后未在数据库中找到');
       }
     }
-    for (final raw in fileList) {
+    for (final raw in fileDocs) {
       final id = '${raw['id'] ?? ''}'.trim();
       if (id.isEmpty) continue;
       if (failedFileIds.contains(id)) continue;
       final stored = await files.getFile(id);
       if (stored == null) {
-        issues.add('资料「${raw['name'] ?? id}」写入后未在数据库中找到');
+        issues.add('资料「${raw['title'] ?? id}」写入后未在数据库中找到');
         continue;
       }
       final original = await store.fileFor(stored.storedName);
@@ -511,8 +816,8 @@ class LegacyImporter {
       files: importedFiles,
       templates: importedTemplates,
       categories: importedCategories,
-      expectedRecords: records.length,
-      expectedFiles: fileList.length,
+      expectedRecords: noteDocs.length,
+      expectedFiles: fileDocs.length,
       skipped: skipped,
       failed: failed,
       verified: uniqueIssues.isEmpty,
@@ -520,6 +825,18 @@ class LegacyImporter {
       missingFiles: missing,
       issues: uniqueIssues,
     );
+  }
+
+  List<EntryHistory> _parseHistory(Object? raw) {
+    final history = <EntryHistory>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          history.add(EntryHistory.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    }
+    return history;
   }
 
   ArchiveFile? _findDoc(Archive archive, String fileName) {

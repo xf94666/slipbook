@@ -70,6 +70,7 @@ class BackupManifest {
     'counts': {
       'entries': entryCount,
       'records': recordCount,
+      'documents': entryCount,
       'files': fileCount,
       'originals': originalCount,
       'categories': categoryCount,
@@ -92,10 +93,11 @@ class BackupManifest {
         }
       }
     }
+    final hasEntries = counts.containsKey('entries');
     return BackupManifest(
       schema: (map['schema'] as num?)?.toInt() ?? 1,
       exportedAt: '${map['exportedAt'] ?? ''}',
-      entryCount: count('entries'),
+      entryCount: hasEntries ? count('entries') : count('documents'),
       recordCount: count('records'),
       fileCount: count('files'),
       originalCount: count('originals'),
@@ -123,8 +125,11 @@ class ExportResult {
   bool get ok => warnings.isEmpty;
 }
 
-/// 生成与旧版 0.7.x 相同的 `data.json + docs/` ZIP，并附加 `manifest.json`
-/// 记录统计与校验和；旧版导入器会忽略多出来的 manifest.json。
+/// 导出格式 v3：把笔记与资料统一成 `data.documents`（每条 `kind` 区分），
+/// 资料原件放 `docs/<storedName>`，并附 `manifest.json` 校验清单。
+///
+/// 旧格式（0.7.x / 8.7.2 的 records + filesCache）仍由 [LegacyImporter] 读取，
+/// 但新导出的包只面向 v8 及以后的版本，不再做旧版反投影。
 class DataExporter {
   DataExporter({
     required this.entries,
@@ -134,6 +139,8 @@ class DataExporter {
     required this.store,
     required this.accountName,
   });
+
+  static const int exportFormat = 3;
 
   final List<Entry> entries;
   final List<LibraryFile> files;
@@ -145,7 +152,7 @@ class DataExporter {
   String get fileName {
     final now = DateTime.now();
     String two(int value) => value.toString().padLeft(2, '0');
-    return 'QuizBook-export-${now.year}${two(now.month)}${two(now.day)}-'
+    return 'SlipBook-export-${now.year}${two(now.month)}${two(now.day)}-'
         '${two(now.hour)}${two(now.minute)}.zip';
   }
 
@@ -153,66 +160,48 @@ class DataExporter {
 
   Future<ExportResult> buildResult() async {
     final filesById = {for (final file in files) file.id: file};
-    final standaloneFileIds = <String>{};
+    final shadowByFileId = <String, Entry>{};
     for (final entry in entries) {
-      if (entry.id.startsWith('file_') &&
-          entry.linkedFileIds.length == 1 &&
-          entry.id == 'file_${entry.linkedFileIds.first}' &&
-          filesById.containsKey(entry.linkedFileIds.first)) {
-        standaloneFileIds.add(entry.linkedFileIds.first);
+      if (entry.id.startsWith('file_') && entry.id.length > 5) {
+        final fileId = entry.id.substring(5);
+        if (filesById.containsKey(fileId)) {
+          shadowByFileId[fileId] = entry;
+        }
       }
     }
-    final records = <Map<String, Object?>>[];
+    final shadowEntryIds = {for (final entry in shadowByFileId.values) entry.id};
+
+    final documents = <Map<String, Object?>>[];
     final warnings = <String>[];
+    final archive = Archive();
+    final docs = <BackupDoc>[];
+
     for (final entry in entries) {
-      // 资料对应的 file_* 条目会在导入时根据 filesCache 自动生成，避免重复。
-      if (entry.id.startsWith('file_') &&
-          entry.linkedFileIds.length == 1 &&
-          entry.id == 'file_${entry.linkedFileIds.first}' &&
-          filesById.containsKey(entry.linkedFileIds.first)) {
-        continue;
-      }
-      final linkedId = entry.linkedFileIds.isEmpty
-          ? ''
-          : entry.linkedFileIds.first;
-      final linked = filesById[linkedId];
-      records.add({
+      if (shadowEntryIds.contains(entry.id)) continue;
+      documents.add({
         'id': entry.id,
+        'kind': 'note',
         'title': entry.title,
         'content': entry.body,
         'category': entry.category,
         'tags': entry.tags,
-        'paperId': linkedId,
-        'paperName': linked?.name ?? '',
         'linkedFileIds': entry.linkedFileIds,
+        'pinned': entry.pinned,
+        'inStream': true,
         'createdAt': entry.createdAt.toIso8601String(),
         'updatedAt': entry.updatedAt.toIso8601String(),
-        'pinned': entry.pinned,
         'history': entry.history.map((item) => item.toJson()).toList(),
       });
     }
 
-    final filesCache = <Map<String, Object?>>[];
-    final docs = <BackupDoc>[];
-    final archive = Archive();
     for (final file in files) {
-      filesCache.add({
-        'id': file.id,
-        'name': file.name,
-        'category': file.category,
-        'ext': file.ext,
-        'size': file.size,
-        'fileName': file.storedName,
-        'standalone': standaloneFileIds.contains(file.id),
-        'tags': file.tags,
-        'note': file.note,
-        'createdAt': file.createdAt.toIso8601String(),
-        'updatedAt': file.updatedAt.toIso8601String(),
-      });
+      final shadow = shadowByFileId[file.id];
+      var digest = file.sha256;
       try {
         final original = await store.fileFor(file.storedName);
         if (await original.exists()) {
           final bytes = await original.readAsBytes();
+          digest = sha256.convert(bytes).toString();
           final path = 'docs/${file.storedName}';
           archive.addFile(ArchiveFile(path, bytes.length, bytes));
           docs.add(
@@ -220,7 +209,7 @@ class DataExporter {
               path: path,
               name: file.name,
               size: bytes.length,
-              sha256: sha256.convert(bytes).toString(),
+              sha256: digest,
             ),
           );
         } else {
@@ -229,19 +218,41 @@ class DataExporter {
       } catch (_) {
         warnings.add('原件读取失败：${file.name}（导入后只保留资料信息）');
       }
+      documents.add({
+        'id': file.id,
+        'kind': 'file',
+        'title': shadow != null ? shadow.title : file.name,
+        'content': shadow != null ? shadow.body : file.note,
+        'category': shadow != null ? shadow.category : file.category,
+        'tags': shadow != null ? shadow.tags : file.tags,
+        'linkedFileIds': [file.id],
+        'pinned': shadow?.pinned ?? false,
+        'inStream': shadow != null,
+        'createdAt': (shadow?.createdAt ?? file.createdAt).toIso8601String(),
+        'updatedAt': (shadow?.updatedAt ?? file.updatedAt).toIso8601String(),
+        'history': (shadow?.history ?? const <EntryHistory>[])
+            .map((item) => item.toJson())
+            .toList(),
+        'attachment': {
+          'ext': file.ext,
+          'size': file.size,
+          'storedName': file.storedName,
+          'sha256': digest,
+        },
+      });
     }
 
     final exportedAt = DateTime.now().toIso8601String();
     final payload = {
-      'schema': 1,
+      'format': exportFormat,
+      'schema': exportFormat,
       'exportedAt': exportedAt,
       'account': {
         'id': 'local',
         'name': accountName.isEmpty ? '本机' : accountName,
       },
       'data': {
-        'records': records,
-        'filesCache': filesCache,
+        'documents': documents,
         'categories': categories,
         'templates': templates.map((template) => template.toJson()).toList(),
       },
@@ -249,11 +260,11 @@ class DataExporter {
     final dataBytes = utf8.encode(jsonEncode(payload));
     archive.addFile(ArchiveFile('data.json', dataBytes.length, dataBytes));
     final manifest = BackupManifest(
-      schema: 2,
+      schema: exportFormat,
       exportedAt: exportedAt,
-      entryCount: entries.length,
-      recordCount: records.length,
-      fileCount: filesCache.length,
+      entryCount: documents.length,
+      recordCount: documents.length,
+      fileCount: files.length,
       originalCount: docs.length,
       categoryCount: categories.length,
       templateCount: templates.length,

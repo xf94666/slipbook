@@ -1,10 +1,16 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
-project(shijian LANGUAGES CXX)
+
+# MSBuild's file-access tracking can make link.exe spin indefinitely on some
+# Windows 11 machines. Disable it for generated targets and try_compile checks.
+set(CMAKE_VS_GLOBALS "TrackFileAccess=false")
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CMAKE_VS_GLOBALS)
+
+project(slipbook LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "shijian")
+set(BINARY_NAME "slipbook")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.

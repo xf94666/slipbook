@@ -1,6 +1,3 @@
-import 'dart:math' as math;
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,9 +8,10 @@ import '../../data/models/entry.dart';
 import '../../data/models/library_file.dart';
 import '../../widgets/entry_history_sheet.dart';
 import '../../widgets/entry_more_menu.dart';
+import '../../widgets/markdown_toc.dart';
 import '../../widgets/markdown_view.dart';
 import '../editor/entry_editor_page.dart';
-import '../editor/markdown_blocks.dart';
+import '../../core/markdown/markdown_blocks.dart';
 import '../share/share_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
@@ -314,60 +312,6 @@ class _DetailBody extends StatelessWidget {
     return true;
   }
 
-  /// 详情页直接给当前条目添加本机资料（#21）：Word/PDF 等原件只挂到
-  /// linkedFileIds，打开仍交给系统外部应用，不解析正文、不改数据库结构。
-  Future<void> _addMaterial(BuildContext context) async {
-    try {
-      final picked = await FilePicker.pickFiles();
-      final paths = picked
-          .map((file) => file.path)
-          .whereType<String>()
-          .toList();
-      if (paths.isEmpty || !context.mounted) return;
-      final scope = AppScope.of(context);
-      final imported = await scope.session.importFilesDetailed(paths);
-      if (imported.isEmpty || !context.mounted) return;
-      Entry? latest;
-      for (final item in scope.entries.all) {
-        if (item.id == entry.id) {
-          latest = item;
-          break;
-        }
-      }
-      if (latest == null) return;
-      final nextIds = [...latest.linkedFileIds];
-      for (final file in imported) {
-        if (!nextIds.contains(file.id)) nextIds.add(file.id);
-      }
-      if (nextIds.length == latest.linkedFileIds.length) return;
-      final now = DateTime.now();
-      final history = [
-        ...latest.history,
-        EntryHistory(at: now, delta: 0, size: latest.body.length),
-      ];
-      if (history.length > 60) {
-        history.removeRange(0, history.length - 60);
-      }
-      await scope.entries.saveEntry(
-        latest.copyWith(
-          linkedFileIds: nextIds,
-          updatedAt: now,
-          history: history,
-        ),
-      );
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('已添加 ${imported.length} 份资料')));
-      }
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
-      }
-    }
-  }
-
   Future<void> _openExternal(BuildContext context) async {
     final files = AppScope.of(context).files;
     LibraryFile? file;
@@ -457,128 +401,28 @@ class _DetailBody extends StatelessWidget {
     );
   }
 
-  Widget _buildTocItems(
-    List<MarkdownHeading> headings, {
-    required bool inDrawer,
-  }) {
-    return ListView.builder(
-      key: ValueKey(inDrawer ? 'toc-list-drawer' : 'toc-list-rail'),
-      primary: false,
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      itemCount: headings.length,
-      itemBuilder: (context, index) {
-        final heading = headings[index];
-        final indent = (heading.level - 1).clamp(0, 5) * 14.0;
-        final label = heading.text.trim().isEmpty ? '（无标题）' : heading.text;
-        return InkWell(
-          key: ValueKey('toc-item:$index'),
-          onTap: () => _jumpToHeading(heading, closeDrawer: inDrawer),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16 + indent, 9, 16, 9),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: heading.level <= 2 ? 13 : 12,
-                fontWeight: heading.level <= 2
-                    ? FontWeight.w600
-                    : FontWeight.w400,
-                color: AppColors.ink2,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Widget _buildTocDrawer(BuildContext context, List<MarkdownHeading> headings) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    return Drawer(
-      key: const ValueKey('toc-drawer'),
-      width: math.min(320, screenWidth * 0.82),
-      backgroundColor: AppColors.card,
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
-              child: Row(
-                children: [
-                  Icon(Icons.toc, size: 18, color: AppColors.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '目录 · ${headings.length}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('toc-close'),
-                    tooltip: '关闭目录',
-                    onPressed: () => scaffoldKey.currentState?.closeEndDrawer(),
-                    icon: const Icon(Icons.close, size: 19),
-                    color: AppColors.muted,
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(child: _buildTocItems(headings, inDrawer: true)),
-          ],
-        ),
-      ),
+    return MarkdownTocDrawer(
+      headings: headings,
+      keyPrefix: 'toc',
+      drawerKey: const ValueKey('toc-drawer'),
+      closeKey: const ValueKey('toc-close'),
+      onClose: () => scaffoldKey.currentState?.closeEndDrawer(),
+      onTap: _jumpToHeading,
     );
   }
 
   Widget _buildTocRail(BuildContext context, List<MarkdownHeading> headings) {
-    return Container(
-      key: const ValueKey('toc-rail'),
-      width: 232,
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        border: Border(left: BorderSide(color: AppColors.line)),
-      ),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-              child: Row(
-                children: [
-                  Icon(Icons.toc, size: 17, color: AppColors.accent),
-                  const SizedBox(width: 7),
-                  Text(
-                    '目录 · ${headings.length}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(child: _buildTocItems(headings, inDrawer: false)),
-          ],
-        ),
-      ),
+    return MarkdownTocRail(
+      headings: headings,
+      keyPrefix: 'toc',
+      onTap: _jumpToHeading,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final files = AppScope.of(context).files;
-    final linkedById = <String, LibraryFile>{
-      for (final file in files.files) file.id: file,
-    };
     final blocks = splitMarkdownBlocks(entry.body);
     for (var i = 0; i < blocks.length; i++) {
       blockKeys.putIfAbsent(i, () => GlobalKey());
@@ -671,9 +515,7 @@ class _DetailBody extends StatelessWidget {
                         letterSpacing: -0.5,
                       ),
                     ),
-                    if (entry.pinned ||
-                        entry.history.isNotEmpty ||
-                        entry.linkedFileIds.isNotEmpty) ...[
+                    if (entry.pinned || entry.history.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Row(
                         children: [
@@ -692,16 +534,6 @@ class _DetailBody extends StatelessWidget {
                                       entry.history.first.first
                                   ? '首次写入'
                                   : '编辑 ${entry.history.length} 次',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ],
-                          if (entry.linkedFileIds.isNotEmpty) ...[
-                            const SizedBox(width: 10),
-                            Text(
-                              '关联资料 ${entry.linkedFileIds.length} 篇',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: AppColors.muted,
@@ -743,12 +575,6 @@ class _DetailBody extends StatelessWidget {
                             label: '添加标签',
                             onTap: () => _pickTags(context),
                           ),
-                        _AddMetaPill(
-                          key: const ValueKey('detail-add-material'),
-                          icon: Icons.attach_file,
-                          label: '添加资料',
-                          onTap: () => _addMaterial(context),
-                        ),
                         _MetaPill(
                           icon: Icons.schedule,
                           label: formatFullDate(entry.updatedAt),
@@ -759,72 +585,6 @@ class _DetailBody extends StatelessWidget {
                     const SizedBox(height: 14),
                     const Divider(height: 1),
                     const SizedBox(height: 18),
-                    if (entry.linkedFileIds.isNotEmpty) ...[
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final id in entry.linkedFileIds)
-                            if (linkedById[id] != null)
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 240,
-                                ),
-                                child: OutlinedButton.icon(
-                                  onPressed: () async {
-                                    try {
-                                      await files.open(linkedById[id]!);
-                                    } catch (error) {
-                                      if (context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(content: Text('$error')),
-                                            );
-                                      }
-                                    }
-                                  },
-                                  icon: const Icon(Icons.open_in_new, size: 18),
-                                  label: Text(
-                                    linkedById[id]!.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                            else
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 11,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.paper,
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(color: AppColors.line),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.link_off,
-                                      size: 15,
-                                      color: AppColors.muted,
-                                    ),
-                                    SizedBox(width: 5),
-                                    Text(
-                                      '资料已丢失',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.muted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                    ],
                     if (entry.body.trim().isEmpty)
                       Padding(
                         padding: EdgeInsets.symmetric(vertical: 30),
@@ -832,7 +592,7 @@ class _DetailBody extends StatelessWidget {
                           child: Text(
                             entry.linkedFileIds.isEmpty
                                 ? '这条还没有正文。'
-                                : '原件已作为资料保存，点上方资料可用其他应用（如 WPS）打开。',
+                                : '原件已作为资料保存，可用右上角「更多 → 用其他应用打开」（如 WPS）。',
                             key: const ValueKey('detail-empty-body-hint'),
                             style: TextStyle(
                               fontSize: 13,

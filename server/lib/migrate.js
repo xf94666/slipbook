@@ -18,7 +18,6 @@ function lines(file) {
 
 function hasLegacy(dataDir) {
   return fs.existsSync(path.join(dataDir, 'accounts.json'))
-    || fs.existsSync(path.join(dataDir, 'banks'))
     || fs.existsSync(path.join(dataDir, 'sync'));
 }
 
@@ -48,63 +47,6 @@ function importAccounts(db, dataDir, out) {
       u.createdAt ? String(u.createdAt) : null,
     );
     out.users += Number(r.changes) || 0;
-  }
-}
-
-function importBanks(db, dataDir, out) {
-  const dir = path.join(dataDir, 'banks');
-  let names = [];
-  try { names = fs.readdirSync(dir); } catch (e) { return; }
-  const bankSt = db.prepare(`INSERT OR IGNORE INTO banks
-    (id, owner_id, owner_group, title, subject, version, updated_at, topics, report)
-    VALUES(?,?,?,?,?,?,?,?,?)`);
-  const qSt = db.prepare('INSERT OR IGNORE INTO bank_questions(bank_id, idx, json) VALUES(?,?,?)');
-  for (const name of names) {
-    const meta = readJson(path.join(dir, name, 'meta.json'), null);
-    if (!meta || !meta.id) continue;
-    const r = bankSt.run(
-      String(meta.id),
-      String(meta.ownerId || 'u1'),
-      String(meta.ownerGroup || 'g1'),
-      String(meta.title || '未命名题库'),
-      String(meta.subject || ''),
-      Number(meta.version) || 1,
-      String(meta.updatedAt || ''),
-      JSON.stringify(meta.topics || []),
-      meta.report ? JSON.stringify(meta.report) : null,
-    );
-    if (Number(r.changes)) out.banks++;
-    const qs = lines(path.join(dir, name, 'questions.jsonl'));
-    for (let i = 0; i < qs.length; i++) {
-      const q = qs[i];
-      try { JSON.parse(q); } catch (e) { continue; }
-      qSt.run(String(meta.id), i, q);
-      out.questions++;
-    }
-  }
-}
-
-function importAttempts(db, dataDir, out) {
-  const root = path.join(dataDir, 'users');
-  let uids = [];
-  try { uids = fs.readdirSync(root); } catch (e) { return; }
-  const st = db.prepare('INSERT OR IGNORE INTO attempts(id, user_id, day, at, json) VALUES(?,?,?,?,?)');
-  for (const uid of uids) {
-    const dir = path.join(root, uid, 'attempts');
-    let files = [];
-    try { files = fs.readdirSync(dir); } catch (e) { continue; }
-    for (const f of files) {
-      if (!f.endsWith('.jsonl')) continue;
-      for (const line of lines(path.join(dir, f))) {
-        let a;
-        try { a = JSON.parse(line); } catch (e) { continue; }
-        if (!a || !a.id) continue;
-        const day = /^\d{4}-\d{2}-\d{2}$/.test(String(a.day || ''))
-          ? String(a.day) : String(a.at || '').slice(0, 10);
-        const r = st.run(String(a.id), String(uid), day, String(a.at || ''), JSON.stringify({ ...a, userId: uid }));
-        out.attempts += Number(r.changes) || 0;
-      }
-    }
   }
 }
 
@@ -154,11 +96,9 @@ export function migrateLegacy(dataDir) {
     setMeta(db, 'legacy_migrated', '1');
     return { skipped: true, reason: '没有旧数据' };
   }
-  const out = { skipped: false, groups: 0, users: 0, banks: 0, questions: 0, attempts: 0, sync: 0 };
+  const out = { skipped: false, groups: 0, users: 0, sync: 0 };
   tx(db, () => {
     importAccounts(db, dataDir, out);
-    importBanks(db, dataDir, out);
-    importAttempts(db, dataDir, out);
     importSync(db, dataDir, out);
     setMeta(db, 'legacy_migrated', '1');
   });

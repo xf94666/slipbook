@@ -1,4 +1,4 @@
-// SQLite 存储：单文件 data/quizbook.db，用 Node 内置 node:sqlite，零第三方依赖。
+// SQLite 存储：单文件 data/slipbook.db，用 Node 内置 node:sqlite，零第三方依赖。
 // 只存结构化数据；资料原件、证书、邀请码仍然留在各自文件里。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ const SCHEMA_VERSION = 5;
 const cache = new Map();
 
 function dbFile(dataDir) {
-  return path.join(dataDir, 'quizbook.db');
+  return path.join(dataDir, 'slipbook.db');
 }
 
 const SCHEMA = `
@@ -39,31 +39,6 @@ CREATE TABLE IF NOT EXISTS invites (
   required INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT
 );
-CREATE TABLE IF NOT EXISTS banks (
-  id TEXT PRIMARY KEY,
-  owner_id TEXT NOT NULL,
-  owner_group TEXT NOT NULL,
-  title TEXT,
-  subject TEXT,
-  version INTEGER NOT NULL DEFAULT 1,
-  updated_at TEXT,
-  topics TEXT,
-  report TEXT
-);
-CREATE TABLE IF NOT EXISTS bank_questions (
-  bank_id TEXT NOT NULL,
-  idx INTEGER NOT NULL,
-  json TEXT NOT NULL,
-  PRIMARY KEY (bank_id, idx)
-);
-CREATE TABLE IF NOT EXISTS attempts (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  day TEXT,
-  at TEXT,
-  json TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_attempts_user_day ON attempts(user_id, day);
 CREATE TABLE IF NOT EXISTS sync_state (
   user_id TEXT PRIMARY KEY,
   seq INTEGER NOT NULL DEFAULT 0,

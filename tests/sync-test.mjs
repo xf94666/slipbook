@@ -19,7 +19,7 @@ function check(name, ok, extra = '') {
 let server;
 function startServer() {
   server = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
-    env: { ...process.env, QUIZBOOK_DATA: DATA, QUIZBOOK_PORT: String(PORT), QUIZBOOK_INVITE: 'TEST123', QUIZBOOK_NO_TLS: '1' },
+    env: { ...process.env, SLIPBOOK_DATA: DATA, SLIPBOOK_PORT: String(PORT), SLIPBOOK_INVITE: 'TEST123', SLIPBOOK_NO_TLS: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -119,8 +119,8 @@ try {
   const tokenB = r.json && r.json.token;
   check('第二个账号需要邀请码并可创建', r.status === 200 && !!tokenB && r.json.user.id === 'u2' && r.json.user.role === 'member', JSON.stringify(r.json));
 
-  r = await api('/api/v1/attempts', { method: 'POST', token: tokenA, body: { attempts: [{ id: 'a1', bankId: 'b1', qid: 'q1', at: new Date().toISOString(), day: '2026-12-16', correct: true, ms: 1200, mode: 'seq' }] } });
-  check('练习记录可上传', r.status === 200 && r.json.accepted === 1, JSON.stringify(r.json));
+  r = await api('/api/v1/attempts', { method: 'POST', token: tokenA, body: { attempts: [] } });
+  check('旧题库接口已下线', r.status === 404, JSON.stringify(r.json));
 
   const roleTool = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'admin.mjs'), '--data', DATA, 'role', 'jia', 'admin'], { encoding: 'utf8' });
   check('管理员工具可标角色', roleTool.status === 0, (roleTool.stdout || '') + (roleTool.stderr || ''));

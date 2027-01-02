@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sendJson, errorJson, readBody, bearer } from '../shared/http.mjs';
 import { openAuthDb, closeAuthDb } from './lib/db.js';
 import {
   accountStatus, register, login, resolveAuth, publicUser, getInviteConfig,
@@ -22,22 +23,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const WEB = path.join(__dirname, 'web');
 
-const MAX_BODY = 2 * 1024 * 1024;
 const AUTH_WINDOW = 10 * 60 * 1000;
 const AUTH_MAX_FAILS = 15;
 const ACCOUNT_MAX_FAILS = 10;
 
-function isLoopback(addr) {
-  const a = String(addr || '');
-  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
-}
-
+// 只信任回环连接上的 X-Forwarded-For，取第一个 IP，避免局域网直连伪造。
 function clientIp(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   const remote = String(req.socket.remoteAddress || 'unknown');
-  // 只在回环连接上信任 X-Forwarded-For，取第一个 IP，避免局域网直连伪造。
-  if (isLoopback(remote)) {
-    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    if (xff) return xff;
+  if (remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1') {
+    return forwarded || remote;
   }
   return remote;
 }
@@ -82,55 +77,8 @@ function createRateLimit() {
   return { blockedIp, blockedAccount, noteIp, noteAccount };
 }
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on('data', (c) => {
-      size += c.length;
-      if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return; }
-      chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
-  });
-}
-
-function securityHeaders(res, type = 'application/json; charset=utf-8') {
-  res.writeHead(200, {
-    'Content-Type': type,
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'DENY',
-    'Referrer-Policy': 'no-referrer',
-    'Strict-Transport-Security': 'max-age=15552000',
-  });
-}
-
-function sendJson(res, code, obj) {
-  res.writeHead(code, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'DENY',
-    'Referrer-Policy': 'no-referrer',
-    'Strict-Transport-Security': 'max-age=15552000',
-  });
-  res.end(JSON.stringify(obj));
-}
-
-function errorJson(res, e, fallback = 400) {
-  sendJson(res, e.status || fallback, { ok: false, error: String(e.message || e) });
-}
-
-function bearer(req) {
-  const h = String(req.headers.authorization || '');
-  const m = h.match(/^Bearer\s+(.+)$/i);
-  return m ? m[1].trim() : '';
-}
-
 function requestApp(req, body) {
-  return String((body && body.app) || req.headers['x-auth-app'] || 'quizbook');
+  return String((body && body.app) || req.headers['x-auth-app'] || 'slipbook');
 }
 
 export async function createAuthServer({ dataDir, host = '127.0.0.1', port = 0 } = {}) {
@@ -230,19 +178,19 @@ export async function createAuthServer({ dataDir, host = '127.0.0.1', port = 0 }
         }
       }
 
-      // verify：QuizBook 每次请求调用；无效/被撤销/禁用 401。
+      // verify：SlipBook 每次请求调用；无效/被撤销/禁用 401。
       if (pathname === '/api/v1/verify' && req.method === 'POST') {
         let body = {};
         try { body = JSON.parse(await readBody(req)) || {}; } catch (e) { return sendJson(res, 400, { ok: false, error: 'bad json' }); }
-        const app = String(body.app || 'quizbook');
+        const app = String(body.app || 'slipbook');
         const ctx = resolveAuth(dataDir, body.token, app);
         if (!ctx) return sendJson(res, 401, { ok: false, error: '请先登录' });
         return sendJson(res, 200, { ok: true, user: publicUser(db, ctx.user, app) });
       }
 
       // ---- 以下需要 Bearer token ----
-      // 已登录接口一律以 token 自身携带的 app 为准（auth 应用 token 与 quizbook 应用 token 都可用），
-      // 不再套用默认 app=quizbook，否则账号中心前端用 app='auth' 登录后访问 /auth/me、会话、管理接口都会 401。
+      // 已登录接口一律以 token 自身携带的 app 为准（auth 应用 token 与 slipbook 应用 token 都可用），
+      // 不再套用默认 app=slipbook，否则账号中心前端用 app='auth' 登录后访问 /auth/me、会话、管理接口都会 401。
       const token = bearer(req);
       const ctx = token ? resolveAuth(dataDir, token, null) : null;
       if (!ctx) return sendJson(res, 401, { ok: false, error: '请先登录' });
@@ -507,7 +455,7 @@ function serveStatic(req, res, pathname) {
 async function main() {
   const port = Number(process.env.AUTH_PORT || 18731);
   const host = String(process.env.AUTH_HOST || '127.0.0.1');
-  const dataDir = process.env.AUTH_DATA || process.env.QUIZBOOK_DATA || path.join(ROOT, 'data');
+  const dataDir = process.env.AUTH_DATA || process.env.SLIPBOOK_DATA || path.join(ROOT, 'data');
   const { url } = await createAuthServer({ dataDir, host, port });
   console.log(`Auth center: ${url}`);
   console.log(`  data: ${dataDir}`);
